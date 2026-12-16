@@ -33,15 +33,34 @@ func TestBuildGenerateAndPinnedBinaryVerificationEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	result, err := BuildAndGenerate(ctx, sourceDirectory, "go", Config{
-		Version:    "v9.8.7-test.1",
-		Origin:     "https://example.invalid",
-		OutputDir:  outputDirectory,
-		Targets:    []Target{target},
-		PublicKey:  publicKey,
-		PrivateKey: privateKey,
+		Version:         "v9.8.7-test.1",
+		Origin:          "https://example.invalid",
+		FallbackOrigins: []string{"https://mirror.example.invalid/dx-installer"},
+		OutputDir:       outputDirectory,
+		Targets:         []Target{target},
+		PublicKey:       publicKey,
+		PrivateKey:      privateKey,
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	metadata, err := os.ReadFile(filepath.Join(result.Directory, "RELEASE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(metadata), "fallback-origin=https://mirror.example.invalid/dx-installer") {
+		t.Fatalf("release metadata omitted the fallback origin: %s", metadata)
+	}
+	launcherName := "install.sh"
+	if target.Platform == "windows" {
+		launcherName = "install.ps1"
+	}
+	launcher, err := os.ReadFile(filepath.Join(result.Directory, launcherName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(launcher), "https://example.invalid") || !strings.Contains(string(launcher), "https://mirror.example.invalid/dx-installer") {
+		t.Fatalf("%s did not embed both origins", launcherName)
 	}
 	if len(result.Checksums) == 0 {
 		t.Fatal("release did not include checksums")
@@ -141,12 +160,29 @@ func TestReleaseConfigurationRequiresPlainHTTPSHostnameAndSemanticVersion(t *tes
 	if err := validateConfig(base); err != nil {
 		t.Fatalf("valid release configuration was rejected: %v", err)
 	}
+	withPath := base
+	withPath.Origin = "https://dx.example.invalid/dx-installer"
+	if err := validateConfig(withPath); err != nil {
+		t.Fatalf("origin with a project-site path was rejected: %v", err)
+	}
+	withFallback := base
+	withFallback.FallbackOrigins = []string{"https://mirror.example.invalid", "https://dx.example.invalid/pages"}
+	if err := validateConfig(withFallback); err != nil {
+		t.Fatalf("origin with fallbacks was rejected: %v", err)
+	}
+	if origins := withFallback.Origins(); len(origins) != 3 || origins[0] != base.Origin || origins[2] != "https://dx.example.invalid/pages" {
+		t.Fatalf("origins were not ordered primary-first: %#v", origins)
+	}
 	for name, change := range map[string]func(*Config){
 		"leading zero in version":  func(config *Config) { config.Version = "v01.2.3" },
 		"empty prerelease segment": func(config *Config) { config.Version = "v1.2.3-rc..1" },
-		"origin path":              func(config *Config) { config.Origin = "https://dx.example.invalid/" },
+		"origin trailing slash":    func(config *Config) { config.Origin = "https://dx.example.invalid/" },
+		"origin empty segment":     func(config *Config) { config.Origin = "https://dx.example.invalid//dx" },
+		"origin parent traversal":  func(config *Config) { config.Origin = "https://dx.example.invalid/../dx" },
 		"origin port":              func(config *Config) { config.Origin = "https://dx.example.invalid:8443" },
 		"origin credentials":       func(config *Config) { config.Origin = "https://user@dx.example.invalid" },
+		"fallback invalid":         func(config *Config) { config.FallbackOrigins = []string{"http://mirror.example.invalid"} },
+		"fallback duplicate":       func(config *Config) { config.FallbackOrigins = []string{config.Origin} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			invalid := base
@@ -161,7 +197,7 @@ func TestReleaseConfigurationRequiresPlainHTTPSHostnameAndSemanticVersion(t *tes
 func TestPowerShellBootstrapRejectsRedirectsBeforeExecutingDownloadedBinary(t *testing.T) {
 	script, err := renderTemplate("templates/install.ps1.tmpl", map[string]string{
 		"@@VERSION@@":            "v1.2.3",
-		"@@ORIGIN@@":             "https://dx.example.invalid",
+		"@@ORIGINS@@":            "'https://dx.example.invalid', 'https://dx.example.invalid/dx-installer'",
 		"@@POWERSHELL_TARGETS@@": "    'windows-amd64' = @{ Name = 'dx-bootstrap-windows-amd64.exe'; SHA256 = '" + strings.Repeat("0", 64) + "' }",
 	})
 	if err != nil {
@@ -178,7 +214,7 @@ func TestPowerShellBootstrapRejectsRedirectsBeforeExecutingDownloadedBinary(t *t
 func TestShellBootstrapRestoresTerminalInputWhenPipedToSh(t *testing.T) {
 	script, err := renderTemplate("templates/install.sh.tmpl", map[string]string{
 		"@@VERSION@@":       "v1.2.3",
-		"@@ORIGIN@@":        "https://dx.example.invalid",
+		"@@ORIGINS@@":       "https://dx.example.invalid https://dx.example.invalid/dx-installer",
 		"@@SHELL_TARGETS@@": "    linux-amd64) binary_name='dx-bootstrap-linux-amd64'; expected_hash='" + strings.Repeat("0", 64) + "' ;;",
 	})
 	if err != nil {
