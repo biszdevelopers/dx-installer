@@ -149,8 +149,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15-intel
-            architecture: amd64
+          # The Intel runner image has many outdated Homebrew formulae with no
+          # Intel bottles, so a live brew install builds them from source for
+          # over an hour. Intel macOS is still covered by the CI verify matrix.
           - runner: macos-15
             architecture: arm64
     steps:
