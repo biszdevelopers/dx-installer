@@ -3,7 +3,6 @@ package tui
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 
@@ -415,7 +414,7 @@ func (m *Model) renderSources(maxRows int) []string {
 				prefix = "✓ "
 			}
 			label := "Prefer " + string(manager.Manager)
-			lines = append(lines, prefix+buttonStyle.Render("["+label+"]")+"  "+filepath.Base(manager.Path))
+			lines = append(lines, prefix+buttonStyle.Render("["+label+"]")+"  "+managerBaseName(m.inventory.Platform.OS, manager.Path))
 		}
 	}
 	for _, id := range m.selectedIDs() {
