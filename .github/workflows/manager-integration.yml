@@ -171,7 +171,9 @@ jobs:
       # Intel runners, which exceeds any reasonable CI timeout.
       - name: Install actionlint through Homebrew and verify it
         run: |
-          printf 'yes\n' | "$RUNNER_TEMP/dx-bootstrap" install --tools actionlint --yes --manager homebrew
+          # A plan can be re-approved after the post-approval inventory refresh,
+          # and Homebrew may run its own confirmation prompt.
+          printf 'yes\nyes\nyes\n' | "$RUNNER_TEMP/dx-bootstrap" install --tools actionlint --yes --manager homebrew
           actionlint --version
 
   linux-manager-install:
