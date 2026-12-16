@@ -4,7 +4,6 @@ import (
 	"debug/elf"
 	"debug/macho"
 	"debug/pe"
-	"fmt"
 	"os"
 	"sort"
 	"strings"
@@ -157,11 +156,4 @@ func joinArchitectures(architectures []tool.Architecture) string {
 		values[index] = string(architecture)
 	}
 	return strings.Join(values, ", ")
-}
-
-func architectureDiagnostic(path string, architectures []tool.Architecture) error {
-	if len(architectures) == 0 {
-		return fmt.Errorf("could not identify architecture for %s", path)
-	}
-	return nil
 }
