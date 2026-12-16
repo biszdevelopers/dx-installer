@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
-	"os/exec"
 	"regexp"
 	"strings"
 	"time"
@@ -61,10 +59,6 @@ func InspectInstall(ctx context.Context, managers []Detected, manager tool.Packa
 	defer cancel()
 	preview := InstallPreview{}
 	for _, step := range steps {
-		command := exec.CommandContext(previewContext, detected.Path, step.arguments...)
-		stdout := &boundedOutput{limit: maxPreviewOutput}
-		command.Stdout = stdout
-		command.Stderr = &boundedOutput{limit: 16 << 10}
 		environment := map[string]string{"LC_ALL": "C", "LANG": "C"}
 		for name, value := range previewOptions.Environment {
 			environment[name] = value
@@ -74,7 +68,13 @@ func InspectInstall(ctx context.Context, managers []Detected, manager tool.Packa
 			environment["HOMEBREW_NO_INSTALL_CLEANUP"] = "1"
 			environment["HOMEBREW_NO_INSTALL_UPGRADE"] = "1"
 		}
-		command.Env = mergedEnvironment(os.Environ(), environment)
+		command, commandErr := (Command{Executable: detected.Path, Arguments: step.arguments, Environment: environment}).ExecContext(previewContext)
+		if commandErr != nil {
+			return incompletePreview(preview, "the package-manager query could not be started")
+		}
+		stdout := &boundedOutput{limit: maxPreviewOutput}
+		command.Stdout = stdout
+		command.Stderr = &boundedOutput{limit: 16 << 10}
 		processErr := command.Run()
 		if stdout.truncated {
 			return unavailablePreview("the package manager exceeded the preview output limit")
