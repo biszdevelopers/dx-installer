@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $releaseVersion = '@@VERSION@@'
-$origin = '@@ORIGIN@@'
+$origins = @(@@ORIGINS@@)
 $artifacts = @{
 @@POWERSHELL_TARGETS@@
 }
@@ -25,9 +25,27 @@ try {
     New-Item -ItemType Directory -Path $temporaryDirectory -ErrorAction Stop | Out-Null
     $artifact = $artifacts[$target]
     $binaryPath = Join-Path $temporaryDirectory $artifact.Name
-    $downloadUri = "$origin/releases/$releaseVersion/$($artifact.Name)"
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    Invoke-WebRequest -Uri $downloadUri -OutFile $binaryPath -UseBasicParsing -TimeoutSec 600 -MaximumRedirection 0
+    $downloaded = $false
+    $downloadError = $null
+    foreach ($origin in $origins) {
+        $downloadUri = "$origin/releases/$releaseVersion/$($artifact.Name)"
+        try {
+            Invoke-WebRequest -Uri $downloadUri -OutFile $binaryPath -UseBasicParsing -TimeoutSec 600 -MaximumRedirection 0
+            $downloaded = $true
+            break
+        }
+        catch {
+            $downloadError = $_
+            if (Test-Path -LiteralPath $binaryPath) {
+                Remove-Item -LiteralPath $binaryPath -Force -ErrorAction SilentlyContinue
+            }
+            Write-Verbose "Could not download from $origin; trying the next source."
+        }
+    }
+    if (-not $downloaded) {
+        throw "Could not download the DX bootstrap from any configured source: $downloadError"
+    }
     if ((Get-Item -LiteralPath $binaryPath).Length -gt 134217728) {
         throw 'The downloaded bootstrap exceeds the 128 MiB size limit.'
     }
