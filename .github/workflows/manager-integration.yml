@@ -141,7 +141,9 @@ jobs:
   macos-manager-install:
     name: Install through Homebrew on macOS ${{ matrix.architecture }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    # Homebrew may compile a dependency from source on Intel runners, which can
+    # take well over 30 minutes; the job still fails if the install hangs.
+    timeout-minutes: 60
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
     strategy:
