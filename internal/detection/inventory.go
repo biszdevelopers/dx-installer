@@ -648,6 +648,7 @@ func scanKnownInstallDirectories(home string) []string {
 		appendHomePattern(".pyenv", "versions", "*", "bin")
 		appendHomePattern(".asdf", "installs", "*", "*", "bin")
 		appendHomePattern(".local", "share", "mise", "installs", "*", "*", "bin")
+		appendHomePattern(".local", "opt", "*", "*")
 		appendHomePattern(".local", "opt", "*", "*", "bin")
 		appendHomePattern(".local", "opt", "*", "*", "node_modules", ".bin")
 	}
