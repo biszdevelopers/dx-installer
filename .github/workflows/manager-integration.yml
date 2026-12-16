@@ -2,6 +2,7 @@ name: Package manager integration
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
   workflow_call:
@@ -141,9 +142,7 @@ jobs:
   macos-manager-install:
     name: Install through Homebrew on macOS ${{ matrix.architecture }}
     runs-on: ${{ matrix.runner }}
-    # Homebrew may compile a dependency from source on Intel runners, which can
-    # take well over 30 minutes; the job still fails if the install hangs.
-    timeout-minutes: 60
+    timeout-minutes: 30
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
     strategy:
@@ -167,10 +166,13 @@ jobs:
       - name: Build a temporary macOS bootstrap executable
         run: go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/dx-bootstrap" ./cmd/bootstrap
 
-      - name: Install OpenOCD through Homebrew and verify it
+      # actionlint has a small dependency graph. Heavier formulae such as
+      # OpenOCD make Homebrew compile CMake, Boost, and others from source on
+      # Intel runners, which exceeds any reasonable CI timeout.
+      - name: Install actionlint through Homebrew and verify it
         run: |
-          printf 'yes\n' | "$RUNNER_TEMP/dx-bootstrap" install --tools openocd --yes --manager homebrew
-          openocd --version
+          printf 'yes\n' | "$RUNNER_TEMP/dx-bootstrap" install --tools actionlint --yes --manager homebrew
+          actionlint --version
 
   linux-manager-install:
     name: Install through ${{ matrix.manager }} in ${{ matrix.image }}
