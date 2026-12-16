@@ -136,6 +136,11 @@ func contains(pathValue, directory string, operatingSystem tool.OperatingSystem)
 func startupTarget(machine platform.Info, home string) (string, string, error) {
 	switch strings.ToLower(machine.Shell) {
 	case "bash", "bash.exe":
+		// macOS terminals start login shells, which read .bash_profile; Linux
+		// terminals start interactive non-login shells, which read .bashrc.
+		if machine.OS == tool.MacOS {
+			return filepath.Join(home, ".bash_profile"), "bash", nil
+		}
 		return filepath.Join(home, ".bashrc"), "bash", nil
 	case "zsh", "zsh.exe":
 		return filepath.Join(home, ".zshrc"), "zsh", nil
