@@ -23,6 +23,11 @@ func run(args []string) error {
 	flags := flag.NewFlagSet("dx-release", flag.ContinueOnError)
 	version := flags.String("version", "", "immutable release version such as v1.2.3")
 	origin := flags.String("origin", "", "public HTTPS distribution origin, such as https://dx.example.org")
+	var fallbackOrigins []string
+	flags.Func("fallback-origin", "additional HTTPS origin tried when the primary is unreachable; repeatable", func(value string) error {
+		fallbackOrigins = append(fallbackOrigins, value)
+		return nil
+	})
 	output := flags.String("output-dir", "", "local distribution root to write")
 	source := flags.String("source-dir", ".", "repository root containing cmd/bootstrap")
 	keyPath := flags.String("signing-key", "", "maintainer Ed25519 private key file (PEM, base64, seed, or private key)")
@@ -54,12 +59,13 @@ func run(args []string) error {
 		return fmt.Errorf("resolve source directory: %w", err)
 	}
 	config := release.Config{
-		Version:    *version,
-		Origin:     *origin,
-		OutputDir:  *output,
-		Targets:    targets,
-		PublicKey:  publicKey,
-		PrivateKey: privateKey,
+		Version:         *version,
+		Origin:          *origin,
+		FallbackOrigins: fallbackOrigins,
+		OutputDir:       *output,
+		Targets:         targets,
+		PublicKey:       publicKey,
+		PrivateKey:      privateKey,
 	}
 	result, err := release.BuildAndGenerate(context.Background(), absoluteSource, *goBinary, config)
 	if err != nil {
