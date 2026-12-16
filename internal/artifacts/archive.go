@@ -179,7 +179,7 @@ func (s *extractState) extractTar(reader *tar.Reader) error {
 			if err := s.makeSymlink(pathName, header.Linkname); err != nil {
 				return fmt.Errorf("extract symbolic link %q: %w", header.Name, err)
 			}
-		case tar.TypeReg, tar.TypeRegA:
+		case tar.TypeReg:
 			if header.Size < 0 {
 				return fmt.Errorf("archive entry %q has a negative size", header.Name)
 			}
@@ -335,6 +335,15 @@ func (s *extractState) memberPath(name string) (string, bool, error) {
 		return "", false, fmt.Errorf("archive entry %q has an unsafe path", name)
 	}
 	trimmed := strings.TrimSuffix(name, "/")
+	for strings.HasPrefix(trimmed, "./") {
+		trimmed = strings.TrimPrefix(trimmed, "./")
+	}
+	if trimmed == "" {
+		trimmed = "."
+	}
+	if path.IsAbs(trimmed) {
+		return "", false, fmt.Errorf("archive entry %q has an unsafe path", name)
+	}
 	clean := path.Clean(trimmed)
 	if clean == ".." || strings.HasPrefix(clean, "../") || clean != trimmed {
 		return "", false, fmt.Errorf("archive entry %q has a non-canonical or traversing path", name)
