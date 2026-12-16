@@ -305,7 +305,8 @@ func BuildWithOptions(items *catalog.Catalog, current detection.Inventory, selec
 			}
 		}
 	}
-	for actualID, requestedIDs := range options.NativeAlternatives {
+	for _, actualID := range sortedKeys(options.NativeAlternatives) {
+		requestedIDs := options.NativeAlternatives[actualID]
 		actual, exists := items.Tool(actualID)
 		if !exists {
 			continue
@@ -333,6 +334,15 @@ func BuildWithOptions(items *catalog.Catalog, current detection.Inventory, selec
 		}
 	}
 	return plan, nil
+}
+
+func sortedKeys(values map[string][]string) []string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 func containsManager(managers []tool.PackageManager, expected tool.PackageManager) bool {
@@ -559,7 +569,7 @@ func zephyrInstallationNote(note, installPath string, operatingSystem tool.Opera
 		quotedPath := "'" + strings.ReplaceAll(installPath, "'", "'\"'\"'") + "'"
 		command = "export ZEPHYR_SDK_INSTALL_DIR=" + quotedPath + "; export ZEPHYR_TOOLCHAIN_VARIANT='zephyr'"
 	}
-	return strings.TrimSpace(note) + " Manual build activation command: " + command
+	return strings.TrimSpace(strings.TrimSpace(note) + " Manual build activation command: " + command)
 }
 
 func PreferredManagerOrder(managers []tool.PackageManager, preferred tool.PackageManager) []tool.PackageManager {
@@ -666,10 +676,17 @@ func (p Plan) InstallItems() []Item {
 	return items
 }
 
+// inspectInstall is a seam for tests; production always uses InspectInstall.
+var inspectInstall = packagemanager.InspectInstall
+
 // PreviewPackageTransactions adds bounded, non-mutating package-manager
 // candidate and transaction previews. Unsupported or unavailable previews
 // remain explicit per-item disclosures, and DX never explicitly refreshes
 // repositories during planning.
+//
+// Previews for different managers may run in parallel, but calls to the same
+// manager are serialized because managers such as apt, dnf and pacman take
+// locks and WinGet/Homebrew metadata queries are unsafe when concurrent.
 func PreviewPackageTransactions(ctx context.Context, current detection.Inventory, plan Plan) Plan {
 	indices := make([]int, 0, len(plan.Items))
 	for index := range plan.Items {
@@ -686,6 +703,13 @@ func PreviewPackageTransactions(ctx context.Context, current detection.Inventory
 	if len(indices) == 0 {
 		return plan
 	}
+	managerLocks := make(map[tool.PackageManager]*sync.Mutex)
+	for _, index := range indices {
+		manager := plan.Items[index].Manager
+		if managerLocks[manager] == nil {
+			managerLocks[manager] = &sync.Mutex{}
+		}
+	}
 	workerCount := min(3, len(indices))
 	jobs := make(chan int)
 	var workers sync.WaitGroup
@@ -695,11 +719,14 @@ func PreviewPackageTransactions(ctx context.Context, current detection.Inventory
 			defer workers.Done()
 			for index := range jobs {
 				item := plan.Items[index]
-				preview := packagemanager.InspectInstall(ctx, current.Managers, item.Manager, item.PackageID, packagemanager.PreviewOptions{
+				lock := managerLocks[item.Manager]
+				lock.Lock()
+				preview := inspectInstall(ctx, current.Managers, item.Manager, item.PackageID, packagemanager.PreviewOptions{
 					Source:      item.Source,
 					Kind:        item.InstallerKind,
 					Environment: item.Command.Environment,
 				})
+				lock.Unlock()
 				plan.Items[index].CandidateVersion = preview.CandidateVersion
 				plan.Items[index].TransactionPreview = preview.Transaction
 				plan.Items[index].TransactionNote = preview.Disclosure
