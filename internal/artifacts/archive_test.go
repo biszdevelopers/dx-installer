@@ -181,6 +181,43 @@ func TestExtractAllowsSafeLinksAndRejectsWritingThroughThem(t *testing.T) {
 	}
 }
 
+func TestMemberPathHandlesDotSlashPrefixesAndKeepsTraversalGuards(t *testing.T) {
+	state := &extractState{root: "."}
+	for _, testCase := range []struct {
+		name     string
+		entry    string
+		want     string
+		wantRoot bool
+		wantErr  bool
+	}{
+		{name: "dot slash file", entry: "./bin/tool", want: "bin/tool"},
+		{name: "repeated dot slash", entry: "././bin/tool", want: "bin/tool"},
+		{name: "dot slash root", entry: "./", wantRoot: true},
+		{name: "parent traversal", entry: "a/../b", wantErr: true},
+		{name: "double slash", entry: "a//b", wantErr: true},
+		{name: "escape", entry: "../../etc/passwd", wantErr: true},
+		{name: "windows drive", entry: `C:\evil`, wantErr: true},
+		{name: "absolute", entry: "/etc/passwd", wantErr: true},
+		{name: "dot slash absolute", entry: ".//etc/passwd", wantErr: true},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			got, isRoot, err := state.memberPath(testCase.entry)
+			if testCase.wantErr {
+				if err == nil {
+					t.Fatalf("memberPath(%q) = %q, %v, want error", testCase.entry, got, isRoot)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("memberPath(%q) returned error: %v", testCase.entry, err)
+			}
+			if isRoot != testCase.wantRoot || got != testCase.want {
+				t.Fatalf("memberPath(%q) = %q, root=%v, want %q, root=%v", testCase.entry, got, isRoot, testCase.want, testCase.wantRoot)
+			}
+		})
+	}
+}
+
 func TestExtractEnforcesEntryAndExpandedByteLimits(t *testing.T) {
 	archivePath := filepath.Join(t.TempDir(), "large.zip")
 	writeZip(t, archivePath, []zipMember{
