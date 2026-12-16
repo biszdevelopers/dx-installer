@@ -2,7 +2,7 @@
 set -eu
 
 release_version='@@VERSION@@'
-origin='@@ORIGIN@@'
+origins='@@ORIGINS@@'
 system_name=$(uname -s)
 machine_arch=$(uname -m)
 
@@ -48,8 +48,22 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 binary_path="$temporary_directory/$binary_name"
-download_uri="$origin/releases/$release_version/$binary_name"
-curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 600 --max-filesize 134217728 "$download_uri" --output "$binary_path"
+download_path="releases/$release_version/$binary_name"
+downloaded=0
+# Origins are a validated, space-separated list without whitespace inside each URL.
+# shellcheck disable=SC2086
+for origin in $origins; do
+    if curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 20 --max-time 600 --max-filesize 134217728 "$origin/$download_path" --output "$binary_path"; then
+        downloaded=1
+        break
+    fi
+    rm -f "$binary_path"
+    printf 'Could not download %s from %s; trying the next source.\n' "$binary_name" "$origin" >&2
+done
+if [ "$downloaded" -ne 1 ]; then
+    printf 'Could not download the DX bootstrap from any configured source.\n' >&2
+    exit 1
+fi
 
 if command -v sha256sum >/dev/null 2>&1; then
     actual_hash=$(sha256sum "$binary_path" | awk '{print $1}')
@@ -71,7 +85,7 @@ chmod 700 "$binary_path"
 set +e
 if [ -t 0 ]; then
     "$binary_path" "$@"
-elif [ -r /dev/tty ]; then
+elif { true </dev/tty; } 2>/dev/null; then
     "$binary_path" "$@" </dev/tty
 else
     "$binary_path" "$@"
