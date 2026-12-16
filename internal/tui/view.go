@@ -19,7 +19,6 @@ import (
 )
 
 var (
-	brandStyle    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("39"))
 	activeStyle   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("39"))
 	selectedStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("42"))
 	mutedStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
@@ -35,23 +34,6 @@ var screenNames = []string{"Overview", "Catalog", "Profiles", "Environment", "Pl
 
 func (m *Model) render() string {
 	return m.renderWorkspace()
-}
-
-func wrapLayout(lines []string, width int) []string {
-	if len(lines) == 0 {
-		return nil
-	}
-	if asciiFallbackEnabled() {
-		for index := range lines {
-			lines[index] = asciiText(lines[index])
-		}
-	}
-	wrapped := lipgloss.NewStyle().Width(width).Render(strings.Join(lines, "\n"))
-	result := strings.Split(wrapped, "\n")
-	for index := range result {
-		result[index] = ansi.Truncate(result[index], width, "")
-	}
-	return result
 }
 
 func buttonRows(width int, labels ...string) []string {
@@ -109,56 +91,6 @@ func asciiText(value string) string {
 		}
 		return character
 	}, value)
-}
-
-func (m *Model) renderScreen(maxRows int) []string {
-	switch m.screen {
-	case OverviewScreen:
-		return m.renderOverview()
-	case CatalogScreen:
-		return m.renderCatalog(maxRows)
-	case ProfilesScreen:
-		return m.renderProfiles(maxRows)
-	case EnvironmentScreen:
-		return m.renderEnvironment(maxRows)
-	case PlanScreen:
-		return m.renderPlan(maxRows)
-	case SourcesScreen:
-		return m.renderSources(maxRows)
-	case ProgressScreen:
-		return m.renderProgress(maxRows)
-	case ResultsScreen:
-		return m.renderResults(maxRows)
-	default:
-		return []string{"Unknown screen."}
-	}
-}
-
-func (m *Model) renderOverview() []string {
-	states := make(map[detection.State]int)
-	for _, item := range m.inventory.Tools {
-		states[item.State]++
-	}
-	managers := make([]string, 0, len(m.inventory.Managers))
-	for _, manager := range m.inventory.Managers {
-		managers = append(managers, string(manager.Manager))
-	}
-	if len(managers) == 0 {
-		managers = append(managers, "none detected")
-	}
-	return []string{
-		strongStyle.Render("Welcome to DX Bootstrap"),
-		"Choose the developer tools you need, review the plan, then approve it to install.",
-		"You stay in control: nothing is installed until you approve the complete plan.",
-		"",
-		buttonStyle.Render("[Start setup]"),
-		"",
-		strongStyle.Render("This machine"),
-		fmt.Sprintf("System: %s / %s", m.inventory.Platform.OS, m.inventory.Platform.Architecture),
-		fmt.Sprintf("Package managers found: %s", strings.Join(managers, ", ")),
-		fmt.Sprintf("Tools selected: %d", len(m.selectedIDs())),
-		fmt.Sprintf("Already installed: %d  |  Not found: %d  |  Needs review: %d", states[detection.Healthy], states[detection.Missing], states[detection.Unknown]+states[detection.Broken]+states[detection.Partial]+states[detection.Conflicting]),
-	}
 }
 
 func (m *Model) renderCatalog(maxRows int) []string {
@@ -270,34 +202,6 @@ func (m *Model) renderCatalog(maxRows int) []string {
 	}
 	for _, installer := range item.Installers {
 		lines = append(lines, fmt.Sprintf("Installer: %s / %s / %s / %s / %s", installer.Platform, installer.Manager, installer.PackageID, installer.Scope, installer.Source))
-	}
-	return lines
-}
-
-func (m *Model) renderProfiles(maxRows int) []string {
-	if m.catalog == nil {
-		return []string{strongStyle.Render("Choose a profile"), "The tool catalog is not available."}
-	}
-	profiles := m.catalog.Profiles()
-	start, end := visibleWindow(len(profiles), m.cursor, max(1, (maxRows-4)/2))
-	lines := []string{
-		strongStyle.Render("Start with a profile"),
-		"Profiles are editable starting points. You can remove tools before reviewing.",
-	}
-	lines = append(lines, buttonRows(m.width, "Browse tools", "Apply profiles", "Import selection", "Export selection")...)
-	for index := start; index < end; index++ {
-		profile := profiles[index]
-		selection := "[ ]"
-		if m.selectedProfiles[profile.ID] {
-			selection = selectedStyle.Render("[x]")
-		}
-		row := fmt.Sprintf("%s %-24s %d tools", selection, profile.Name, len(profile.Tools))
-		if index == m.cursor {
-			row = activeStyle.Render("> ") + row
-		} else {
-			row = "  " + row
-		}
-		lines = append(lines, row, "    "+mutedStyle.Render(profile.Description))
 	}
 	return lines
 }
@@ -606,60 +510,6 @@ func (m *Model) renderProgress(_ int) []string {
 	return lines
 }
 
-func (m *Model) renderResults(maxRows int) []string {
-	lines := []string{strongStyle.Render("Installation results")}
-	lines = append(lines, buttonRows(m.width, "Save report", "Environment")...)
-	if m.session == nil {
-		return append(lines, "No installation session has run.")
-	}
-	results := m.session.Report()
-	if len(results) == 0 {
-		return append(lines, "No operations were completed.")
-	}
-	start, end := visibleWindow(len(results), m.cursor, maxRows-2)
-	for index := start; index < end; index++ {
-		result := results[index]
-		row := fmt.Sprintf("%-22s %s", result.Name, resultStateLabel(result.State))
-		if index == m.cursor {
-			row = activeStyle.Render("> ") + row
-		} else {
-			row = "  " + row
-		}
-		lines = append(lines, row)
-	}
-	result := results[min(max(m.cursor, 0), len(results)-1)]
-	if result.Verification != "" {
-		lines = append(lines, "Verification: "+result.Verification)
-	}
-	if result.Source != "" {
-		lines = append(lines, "Source: "+result.Source)
-	}
-	if result.SourceURL != "" {
-		lines = append(lines, "Download URL: "+result.SourceURL)
-	}
-	if result.InstallPath != "" {
-		lines = append(lines, "Installed at: "+result.InstallPath)
-	}
-	if result.SHA256 != "" {
-		lines = append(lines, "SHA-256: "+result.SHA256)
-	}
-	for _, change := range result.PathChanges {
-		if change.Manual {
-			lines = append(lines, warningStyle.Render("Manual PATH setup: "+change.ManualCommand))
-		} else if change.Persist {
-			lines = append(lines, "PATH change: "+change.Directory+" → "+change.Target)
-		}
-	}
-	if result.CleanupNotice != "" {
-		lines = append(lines, warningStyle.Render("Temporary cleanup: "+result.CleanupNotice))
-	}
-	if result.Diagnostic != "" {
-		lines = append(lines, warningStyle.Render("Diagnostic: "+result.Diagnostic))
-	}
-	lines = append(lines, mutedStyle.Render("Temporary bootstrap artifacts are removed when the application exits."))
-	return lines
-}
-
 func (m *Model) renderApproval() string {
 	packageCount, archiveCount := 0, 0
 	for _, item := range m.plan.InstallItems() {
@@ -733,27 +583,6 @@ func (m *Model) renderApproval() string {
 	return strings.Join(lines, "\n")
 }
 
-func (m *Model) renderPathPrompt() string {
-	label := "Export selected tools to a new JSON file"
-	if m.pathMode == "import" {
-		label = "Import selected tools from a JSON file"
-	} else if m.pathMode == "diagnostic" {
-		label = "Save a redacted diagnostic report to a new JSON file"
-	} else if m.pathMode == "custom-source" {
-		label = "Custom HTTPS source (tool-id=https://...)"
-	} else if m.pathMode == "registry" {
-		label = "Registry override (npm, pypi, or go-modules=https://...)"
-	} else if m.pathMode == "offline-archive" {
-		label = "Offline archive (tool-id=absolute-path)"
-	} else if m.pathMode == "offline-bundle" {
-		label = "Signed offline bundle directory"
-	}
-	lines := []string{strongStyle.Render(label), "Path: " + m.pathInput + "_"}
-	lines = append(lines, buttonRows(m.width, "Confirm", "Cancel input")...)
-	lines = append(lines, mutedStyle.Render("Type the value above, then press Enter. Esc cancels."))
-	return strings.Join(lines, "\n")
-}
-
 func (m *Model) platformLabel() string {
 	parts := []string{string(m.inventory.Platform.OS), string(m.inventory.Platform.Architecture)}
 	if m.inventory.Platform.Distribution != "" {
@@ -763,37 +592,6 @@ func (m *Model) platformLabel() string {
 		parts = append(parts, m.inventory.Platform.Shell)
 	}
 	return strings.Join(parts, "  /  ")
-}
-
-func (m *Model) keyHelp() string {
-	if m.pathMode != "" {
-		return "Enter confirm  |  Esc cancel"
-	}
-	if m.approval {
-		return "y approve  |  n cancel  |  Page Up/Down or wheel to review"
-	}
-	if m.searching {
-		return "Type to search  |  Enter finish  |  Esc keep current search"
-	}
-	if m.environmentSearching {
-		return "Type to search installed tools, versions, and paths  |  Enter finish  |  Esc keep current search"
-	}
-	switch m.screen {
-	case CatalogScreen:
-		return "Tab next  |  arrows move  |  Space select  |  f search  |  e export  |  o import  |  wheel scroll"
-	case ProfilesScreen:
-		return "Space select  |  Enter apply  |  e export  |  o import  |  click Browse tools to edit"
-	case EnvironmentScreen:
-		return "arrows inspect  |  f search  |  a clear search  |  r refresh  |  wheel scroll"
-	case PlanScreen:
-		return "p rebuild plan  |  i review and install  |  arrows/Page Up/Page Down/wheel scroll"
-	case SourcesScreen:
-		return "a/c/g/o/m source  |  u/v/l/b add source  |  x clear  |  0 reset manager"
-	case ResultsScreen:
-		return "arrows inspect results  |  d save report  |  click Environment for details"
-	default:
-		return "Tab next  |  Enter continue  |  arrows/wheel scroll"
-	}
 }
 
 func regionLabel(region regional.Region) string {
@@ -824,30 +622,6 @@ func sourceModeLabel(mode string) string {
 	default:
 		return "Unknown"
 	}
-}
-
-func renderHelp() string {
-	return strings.Join([]string{
-		strongStyle.Render("Using this screen"),
-		"Click the labeled controls, or use the keyboard shortcuts shown beside them.",
-		buttonStyle.Render("[Close help]"),
-		"Tab / Shift+Tab    Move through setup steps",
-		"Up / Down          Move through lists; Space selects an item",
-		"Page Up / Down     Move faster through long lists",
-		"Mouse wheel        Scroll lists and details",
-		"Enter              Continue or activate the current choice",
-		"f                  Search tools or installed software",
-		"[ / ] and s        Change tool filters; a clears them",
-		"p                  Rebuild the review plan",
-		"i, then y          Review, refresh, and approve installation",
-		"r                  Refresh the machine inventory",
-		"Sources: a/c/g/o/m choose policy; u/v/l/b configure a source; x clears overrides",
-		"Sources: Space/Enter chooses a package manager; 0 restores automatic choice",
-		"Catalog/Profiles: e exports and o imports a tool selection; Results: d saves a report",
-		"?                  Close help; q exits",
-		"",
-		mutedStyle.Render("Nothing installs until you review and approve the complete plan."),
-	}, "\n")
 }
 
 func stateLabel(state detection.State) string {
@@ -911,11 +685,4 @@ func valueOr(value, fallback string) string {
 		return fallback
 	}
 	return value
-}
-
-func yesNo(value bool) string {
-	if value {
-		return "yes"
-	}
-	return "no"
 }
