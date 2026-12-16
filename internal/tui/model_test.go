@@ -880,6 +880,23 @@ func lineFallbackOutput(t *testing.T, model *Model) string {
 	return output.String()
 }
 
+func TestManagerBaseNameUsesInventoryPlatform(t *testing.T) {
+	for _, sample := range []struct {
+		machine tool.OperatingSystem
+		value   string
+		want    string
+	}{
+		{tool.Windows, `C:\Windows\winget.exe`, "winget.exe"},
+		{tool.Windows, `C:/Program Files/Git/bin/git.exe`, "git.exe"},
+		{tool.Linux, "/usr/bin/apt", "apt"},
+		{tool.MacOS, "/opt/homebrew/bin/brew", "brew"},
+	} {
+		if got := managerBaseName(sample.machine, sample.value); got != sample.want {
+			t.Errorf("managerBaseName(%s, %q) = %q, want %q", sample.machine, sample.value, got, sample.want)
+		}
+	}
+}
+
 func screenGoldenModel(t *testing.T) *Model {
 	t.Helper()
 	items, err := catalog.LoadEmbedded()
