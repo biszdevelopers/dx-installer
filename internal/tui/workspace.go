@@ -1390,9 +1390,4 @@ func (m *Model) focusedControlTarget() (hitTarget, bool) {
 	return hitTarget{}, false
 }
 
-func (m *Model) renderPaneForTests(width, height int) string {
-	content, _ := m.workspaceContent(width-4, height-2, m.workspaceTheme())
-	return strings.Join(m.renderPane(uiRect{width: width, height: height}, m.screenTitle(), content, &m.contentViewport, 0, m.workspaceTheme(), true), "\n")
-}
-
 var _ list.Item = paletteItem{}
