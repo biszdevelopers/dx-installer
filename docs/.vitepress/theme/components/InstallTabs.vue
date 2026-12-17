@@ -39,6 +39,25 @@ function select(id: string) {
   copied.value = ''
 }
 
+function onKeydown(event: KeyboardEvent) {
+  const index = targets.findIndex((target) => target.id === active.value)
+  let next = index
+  if (event.key === 'ArrowRight') {
+    next = (index + 1) % targets.length
+  } else if (event.key === 'ArrowLeft') {
+    next = (index - 1 + targets.length) % targets.length
+  } else if (event.key === 'Home') {
+    next = 0
+  } else if (event.key === 'End') {
+    next = targets.length - 1
+  } else {
+    return
+  }
+  event.preventDefault()
+  select(targets[next].id)
+  document.getElementById('dx-install-tab-' + targets[next].id)?.focus()
+}
+
 async function copy() {
   const text = current.value.command
   try {
@@ -67,9 +86,10 @@ async function copy() {
 
 <template>
   <div class="dx-install">
-    <div class="dx-install__tabs" role="tablist" aria-label="Install command by platform">
+    <div class="dx-install__tabs" role="tablist" aria-label="Install command by platform" @keydown="onKeydown">
       <button
         v-for="target in targets"
+        :id="'dx-install-tab-' + target.id"
         :key="target.id"
         type="button"
         role="tab"
@@ -77,6 +97,7 @@ async function copy() {
         :class="{ 'is-active': target.id === active }"
         :aria-selected="target.id === active"
         :aria-controls="'dx-install-' + target.id"
+        :tabindex="target.id === active ? 0 : -1"
         @click="select(target.id)"
       >
         {{ target.label }}
@@ -86,6 +107,7 @@ async function copy() {
       :id="'dx-install-' + current.id"
       class="dx-install__panel"
       role="tabpanel"
+      :aria-labelledby="'dx-install-tab-' + current.id"
     >
       <code class="dx-install__command">{{ current.command }}</code>
       <button type="button" class="dx-install__copy" :aria-label="'Copy the ' + current.label + ' install command'" @click="copy">
