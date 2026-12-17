@@ -148,7 +148,7 @@ jobs:
         run: rm -f "$RUNNER_TEMP/dx-signing-key"
 
       - name: Share signed release with the deployment jobs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dx-release
           path: ${{ runner.temp }}/dx-distribution
@@ -171,12 +171,12 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           version: 12.14.0
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -191,7 +191,7 @@ jobs:
         run: pnpm docs:build
 
       - name: Download signed release
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dx-release
           path: ${{ runner.temp }}/dx-distribution
@@ -212,19 +212,19 @@ jobs:
           touch "$site/.nojekyll"
 
       - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
         with:
           enablement: true
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v4
         with:
           path: ${{ runner.temp }}/pages-site
 
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
 
       - name: Verify published Pages release
         shell: bash
