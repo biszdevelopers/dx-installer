@@ -33,63 +33,71 @@ features:
 
 <div class="dx-section">
 
-<span class="dx-kicker">Example session</span>
+<InstallTabs />
 
-<TerminalWindow title="dx" subtitle="example session">
+</div>
+
+<StatStrip :items="[
+  { value: '221', label: 'tool manifests' },
+  { value: '18', label: 'developer profiles' },
+  { value: '1,103', label: 'platform install paths' },
+  { value: '14', label: 'package managers' },
+  { value: '7', label: 'release targets' },
+  { value: '0', label: 'servers or accounts' }
+]" />
+
+## Why DX exists
+
+Setting up a development machine is a chain of small decisions with large consequences: which package manager, which version, which shell file, which PATH, which architecture, which mirror. Each step is documented somewhere different, and a wrong choice is often discovered much later.
+
+DX does the whole chain once, visibly:
+
+- It inspects the machine instead of assuming a clean slate.
+- It shows the exact plan and waits for approval.
+- It uses the package managers you already have instead of inventing another one.
+- It verifies the result and tells the truth when something is only partially installed.
+- It removes itself when it is done.
+
+## How it works
+
+<Pipeline />
+
+## The plan is the product
+
+Nothing is installed until you approve a plan. The same plan is available from the interface and from the command line:
+
+```sh
+dx-bootstrap plan --tools git,go
+```
+
+Each item discloses its source, version, package ID or digest, scope, destination, dependencies, setup actions, PATH changes, and the exact command that will run. Package-manager metadata can change between the preview and the transaction, so DX labels that uncertainty instead of pretending the preview is a guarantee. Existing tools are preserved, not silently upgraded.
+
+## What is in the catalog
+
+<ToolGroups />
+
+The catalog currently holds 221 manifests across these and other ecosystems, plus 18 profiles that group tools for common workflows. See the [tool catalog](tool-catalog.md) for the full list and the [platform support page](platform-support.md) for which routes exist on each target.
+
+## Real output, not a mockup
+
+<TerminalWindow title="dx-bootstrap" subtitle="catalog">
 
 ```text
-$ curl -fsSL https://biszdevelopers.github.io/dx-installer/install.sh | sh
+$ dx-bootstrap catalog
 
-DX  developer workspace                          linux  /  amd64
-
-  Detected   apt  ·  git  ·  node  ·  python3
-  Selected   git  node  pnpm  jdk  go
-  Plan       4 to install  ·  1 already present  ·  0 blocked
-
-  Every install is previewed and approved before it runs.
+ID                 NAME                         CATEGORY                 VERSION CHANNEL
+actionlint         actionlint                   quality.ci               stable
+adb                Android Platform Tools       mobile.android           stable
+android-build-tools Android SDK Build Tools 36.0.0 mobile.android       36.0.0
+android-emulator   Android Emulator             mobile.android           stable
+cmake              CMake                        cpp.build-system         stable
+git                Git                          vcs                      stable
+node               Node.js LTS                  javascript.runtime       lts
+...
+221 embedded tools  |  18 profiles
 ```
 
 </TerminalWindow>
-
-</div>
-
-## Install
-
-The same signed release serves every launcher. No runtime, package manager, or account is needed before DX starts; it uses the package managers already on your system for the tools you choose.
-
-::: code-group
-
-```powershell [Windows]
-irm https://biszdevelopers.github.io/dx-installer/install.ps1 | iex
-```
-
-```sh [macOS, Linux, FreeBSD]
-curl -fsSL https://biszdevelopers.github.io/dx-installer/install.sh | sh
-```
-
-:::
-
-Preview without installing, or select tools directly:
-
-```sh
-curl -fsSL https://biszdevelopers.github.io/dx-installer/install.sh | sh -s -- plan --tools git,go
-curl -fsSL https://biszdevelopers.github.io/dx-installer/install.sh | sh -s -- install --tools git,go --yes
-```
-
-## What DX does
-
-<div class="dx-grid">
-  <div class="dx-card"><h3>Detects what is already there</h3><p>Scans executables, versions, architectures, and package ownership so a working tool is preserved instead of reinstalled.</p></div>
-  <div class="dx-card"><h3>Resolves dependencies</h3><p>Installs prerequisites first, removes duplicates, and skips only the dependents of a failed install.</p></div>
-  <div class="dx-card"><h3>Shows the plan first</h3><p>Every source, command, scope, digest, destination, and PATH change is listed before anything runs.</p></div>
-  <div class="dx-card"><h3>Verifies the result</h3><p>A package manager exiting zero is not proof. DX checks the installed tool and reports partial or failed installs honestly.</p></div>
-  <div class="dx-card"><h3>Configures the environment</h3><p>PATH and tool-specific variables are added once, at user scope where possible, without overwriting your existing configuration.</p></div>
-  <div class="dx-card"><h3>Cleans up</h3><p>Temporary files, downloaded archives, and the DX executable itself are removed when the run ends.</p></div>
-</div>
-
-## What DX is not
-
-DX is an installer, not a package manager or a platform. It does not replace WinGet, Homebrew, APT, DNF, Pacman, Zypper, APK, or FreeBSD `pkg`; it coordinates them. It does not create a persistent DX command, run a background service, register an account, or collect telemetry.
 
 ## Supported platforms
 
@@ -100,16 +108,34 @@ DX is an installer, not a package manager or a platform. It does not replace Win
 | Linux | amd64, arm64 | APT, DNF, YUM, Pacman, Zypper, APK, existing Homebrew, pinned archives |
 | FreeBSD | amd64 | FreeBSD `pkg`, pinned archives |
 
-Tool availability varies by platform and is reported honestly rather than claimed. The [platform support page](platform-support.md) has the full matrix, and the [tool catalog](tool-catalog.md) lists every tool.
+Tool availability varies by platform and is reported honestly rather than claimed. The [platform support page](platform-support.md) has the full matrix.
 
-## Where to go next
+## Security posture
+
+- Downloads use HTTPS with certificate validation. There is no HTTP fallback.
+- Direct archives are pinned to catalog SHA-256 digests. A checksum fetched from the same source is not treated as proof.
+- Release metadata is signed with Ed25519, and the launcher verifies the SHA-256 of the binary it downloads before running it.
+- Registry installs use exact versions and temporary caches.
+- No telemetry, analytics, tracking pixels, or account system exists.
+- Logs stay local, and diagnostic reports are redacted and created only on request.
+
+Read the [security model](security.md) for what is verified, what is not, and where the trust boundary actually sits.
+
+## What DX is not
+
+DX is an installer, not a package manager or a platform. It does not replace WinGet, Homebrew, APT, DNF, Pacman, Zypper, APK, or FreeBSD `pkg`; it coordinates them. It does not create a persistent DX command, run a background service, register an account, or collect telemetry.
+
+## Start here
 
 - [Quick start](quick-start.md) - build, preview a plan, install interactively or non-interactively.
 - [Terminal interface](tui-design.md) - screens, keyboard and mouse controls, and accessibility behavior.
 - [Source selection](source-selection.md) - official sources, regional mirrors, registries, and offline archives.
-- [Security model](security.md) - what is verified, what is not, and where the trust boundary is.
+- [Regional support](regional-support.md) - how region signals are used and what they never do.
+- [Offline installation](offline-installation.md) - signed bundles and local archives.
 - [Architecture](architecture.md) - how detection, planning, installation, and verification fit together.
 - [Troubleshooting](troubleshooting.md) - common failures and what they mean.
+- [Release process](release-process.md) - signing, publishing, and rollback.
+- [Adding tools](adding-tools.md) and [manifest authoring](manifest-authoring.md) - extend the catalog correctly.
 
 <div class="dx-rule"></div>
 
