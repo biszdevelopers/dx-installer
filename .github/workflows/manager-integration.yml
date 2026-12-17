@@ -252,7 +252,7 @@ jobs:
           go build -trimpath -buildvcs=false -o .integration/dx-bootstrap-freebsd ./cmd/bootstrap
 
       - name: Install Ninja through pkg and verify it on FreeBSD
-        uses: vmactions/freebsd-vm@v1.5.9
+        uses: vmactions/freebsd-vm@v1.6.1
         with:
           release: '15.1'
           sync: rsync
