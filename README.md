@@ -2,6 +2,10 @@
 
 DX is a cross-platform developer-tool installer with a full-screen, mouse-clickable terminal interface. It detects tools already on your machine, helps you choose tools or a developer profile, and shows an installation plan for review before it runs anything. The DX program itself is a single executable; it does not install itself or add itself to your `PATH`.
 
+**Status:** `0.1.0-alpha.1` is an early pre-release. Interfaces, catalog entries, and install routes may change between minor versions. See the [changelog](CHANGELOG.md).
+
+**Documentation:** <https://biszdevelopers.github.io/dx-installer/>
+
 ## Start DX from a published release
 
 The hosted commands below work after a signed release is published to GitHub Pages at `biszdevelopers.github.io/dx-installer`. If the site has no published release yet, use [Build and run from source](#build-and-run-from-source).
