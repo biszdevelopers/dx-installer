@@ -81,8 +81,8 @@ jobs:
     name: Disposable package-manager integration
     uses: ./.github/workflows/manager-integration.yml
 
-  publish:
-    name: Build, sign, and publish immutable release
+  build:
+    name: Build and sign immutable release
     needs: [verify, package-manager-integration]
     runs-on: ubuntu-24.04
     environment: production
@@ -90,11 +90,7 @@ jobs:
     env:
       DX_VPS_ORIGIN: https://dx.bisz.dev
       DX_PAGES_ORIGIN: https://biszdevelopers.github.io/dx-installer
-      DX_DEPLOY_HOST: ${{ secrets.DX_DEPLOY_HOST }}
-      DX_DEPLOY_ROOT: ${{ vars.DX_DEPLOY_ROOT }}
       DX_SIGNING_PRIVATE_KEY: ${{ secrets.DX_SIGNING_PRIVATE_KEY }}
-      DX_SSH_PRIVATE_KEY: ${{ secrets.DX_SSH_PRIVATE_KEY }}
-      DX_SSH_KNOWN_HOSTS: ${{ secrets.DX_SSH_KNOWN_HOSTS }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -114,29 +110,13 @@ jobs:
             exit 1
           }
           [[ "$DX_VPS_ORIGIN" == https://* && "$DX_PAGES_ORIGIN" == https://* ]]
-          [[ -n "$DX_DEPLOY_HOST" && -n "$DX_SIGNING_PRIVATE_KEY" && -n "$DX_SSH_PRIVATE_KEY" && -n "$DX_SSH_KNOWN_HOSTS" ]]
+          [[ -n "$DX_SIGNING_PRIVATE_KEY" ]]
 
       - name: Run release checks
         run: |
           go test ./...
           go vet ./...
           go run ./cmd/catalog-check
-
-      - name: Configure authenticated SSH deployment
-        shell: bash
-        run: |
-          set -euo pipefail
-          install -m 700 -d "$HOME/.ssh"
-          printf '%s\n' "$DX_SSH_PRIVATE_KEY" > "$RUNNER_TEMP/dx-deploy-key"
-          chmod 600 "$RUNNER_TEMP/dx-deploy-key"
-          printf '%s\n' "$DX_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
-          chmod 600 "$HOME/.ssh/known_hosts"
-          eval "$(ssh-agent -s)"
-          printf 'SSH_AUTH_SOCK=%s\n' "$SSH_AUTH_SOCK" >> "$GITHUB_ENV"
-          printf 'SSH_AGENT_PID=%s\n' "$SSH_AGENT_PID" >> "$GITHUB_ENV"
-          ssh-add "$RUNNER_TEMP/dx-deploy-key"
-          printf 'Host *\n  BatchMode yes\n  StrictHostKeyChecking yes\n' > "$HOME/.ssh/config"
-          chmod 600 "$HOME/.ssh/config"
 
       - name: Build and sign release
         shell: bash
@@ -155,13 +135,56 @@ jobs:
             --signing-key "$key_file"
           rm -f "$key_file"
 
-      - name: Share signed release with the Pages job
+      - name: Share signed release with the deployment jobs
         uses: actions/upload-artifact@v4
         with:
           name: dx-release
           path: ${{ runner.temp }}/dx-distribution
           if-no-files-found: error
           retention-days: 7
+
+  publish:
+    name: Publish VPS release
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 30
+    env:
+      DX_VPS_ORIGIN: https://dx.bisz.dev
+      DX_DEPLOY_HOST: ${{ secrets.DX_DEPLOY_HOST }}
+      DX_DEPLOY_ROOT: ${{ vars.DX_DEPLOY_ROOT }}
+      DX_SSH_PRIVATE_KEY: ${{ secrets.DX_SSH_PRIVATE_KEY }}
+      DX_SSH_KNOWN_HOSTS: ${{ secrets.DX_SSH_KNOWN_HOSTS }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download signed release
+        uses: actions/download-artifact@v4
+        with:
+          name: dx-release
+          path: ${{ runner.temp }}/dx-distribution
+
+      - name: Validate deployment configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "$DX_DEPLOY_HOST" && -n "$DX_SSH_PRIVATE_KEY" && -n "$DX_SSH_KNOWN_HOSTS" ]]
+
+      - name: Configure authenticated SSH deployment
+        shell: bash
+        run: |
+          set -euo pipefail
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$DX_SSH_PRIVATE_KEY" > "$RUNNER_TEMP/dx-deploy-key"
+          chmod 600 "$RUNNER_TEMP/dx-deploy-key"
+          printf '%s\n' "$DX_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/known_hosts"
+          eval "$(ssh-agent -s)"
+          printf 'SSH_AUTH_SOCK=%s\n' "$SSH_AUTH_SOCK" >> "$GITHUB_ENV"
+          printf 'SSH_AGENT_PID=%s\n' "$SSH_AGENT_PID" >> "$GITHUB_ENV"
+          ssh-add "$RUNNER_TEMP/dx-deploy-key"
+          printf 'Host *\n  BatchMode yes\n  StrictHostKeyChecking yes\n' > "$HOME/.ssh/config"
+          chmod 600 "$HOME/.ssh/config"
 
       - name: Publish immutable artifacts and switch stable entry points
         shell: bash
@@ -182,14 +205,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          rm -f "$RUNNER_TEMP/dx-deploy-key" "$RUNNER_TEMP/dx-signing-key"
+          rm -f "$RUNNER_TEMP/dx-deploy-key"
           if [[ -n "${SSH_AGENT_PID:-}" ]]; then
             ssh-agent -k >/dev/null 2>&1 || true
           fi
 
   pages:
     name: Publish GitHub Pages
-    needs: publish
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
