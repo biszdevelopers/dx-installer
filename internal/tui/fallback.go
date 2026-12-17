@@ -78,9 +78,19 @@ func RunLineFallback(ctx context.Context, model *Model, input io.Reader, output 
 	}
 
 	for attempt := 0; attempt < 3; attempt++ {
-		scanCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
-		inventory, scanErr := detection.Scan(scanCtx, model.catalog, model.inventory.Platform)
-		cancel()
+		var inventory detection.Inventory
+		var scanErr error
+		for scanAttempt := 0; scanAttempt < 2; scanAttempt++ {
+			// A full rescan queries every package manager and can legitimately
+			// take minutes on a busy machine; a short fixed deadline aborts it.
+			scanCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+			inventory, scanErr = detection.Scan(scanCtx, model.catalog, model.inventory.Platform)
+			cancel()
+			if scanErr == nil || ctx.Err() != nil || !errors.Is(scanErr, context.DeadlineExceeded) {
+				break
+			}
+			fmt.Fprintln(output, "Inventory refresh timed out; retrying once.")
+		}
 		if scanErr != nil {
 			return fmt.Errorf("could not refresh inventory before execution: %w", scanErr)
 		}

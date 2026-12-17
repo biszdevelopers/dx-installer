@@ -46,7 +46,7 @@ while IFS='=' read -r key target; do
     architecture=${target#*/}
     case "$platform-$architecture" in
         windows-amd64|windows-arm64) artifact="dx-bootstrap-$platform-$architecture.exe" ;;
-        macos-amd64|macos-arm64|linux-amd64|linux-arm64) artifact="dx-bootstrap-$platform-$architecture" ;;
+        macos-amd64|macos-arm64|linux-amd64|linux-arm64|freebsd-amd64) artifact="dx-bootstrap-$platform-$architecture" ;;
         *) printf 'Unexpected target in published metadata: %s\n' "$target" >&2; exit 1 ;;
     esac
     check_headers "$origin/releases/$version/$artifact"

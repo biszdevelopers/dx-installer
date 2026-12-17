@@ -3,7 +3,7 @@ package tui
 import (
 	"fmt"
 	"image/color"
-	"path/filepath"
+	"path"
 	"strings"
 
 	"charm.land/bubbles/v2/help"
@@ -28,6 +28,16 @@ type uiRect struct {
 
 func (r uiRect) contains(x, y int) bool {
 	return x >= r.x && x < r.x+r.width && y >= r.y && y < r.y+r.height
+}
+
+// managerBaseName shows only the executable name of a package-manager path.
+// The path belongs to the inventory's platform, which need not match the host,
+// so it is split using that platform's separator instead of filepath.
+func managerBaseName(machine tool.OperatingSystem, value string) string {
+	if machine == tool.Windows {
+		value = strings.ReplaceAll(value, `\`, "/")
+	}
+	return path.Base(value)
 }
 
 type uiLine struct {
@@ -565,7 +575,7 @@ func (m *Model) homeContent(theme uiTheme) ([]uiLine, []uiLine) {
 		details = append(details, line("None detected"))
 	} else {
 		for _, manager := range m.inventory.Managers {
-			details = append(details, line(string(manager.Manager)+"  ·  "+filepath.Base(manager.Path)))
+			details = append(details, line(string(manager.Manager)+"  ·  "+managerBaseName(m.inventory.Platform.OS, manager.Path)))
 		}
 	}
 	details = append(details, line(""), line("SAFETY"), line("No install begins until you review and approve a plan."))
@@ -959,7 +969,7 @@ func (m *Model) sourcesContent(theme uiTheme) ([]uiLine, []uiLine) {
 		if manager.Manager == m.preferredManager {
 			prefix = "● "
 		}
-		content = append(content, row(prefix+string(manager.Manager)+"  ·  "+filepath.Base(manager.Path), "prefer-manager", index))
+		content = append(content, row(prefix+string(manager.Manager)+"  ·  "+managerBaseName(m.inventory.Platform.OS, manager.Path), "prefer-manager", index))
 	}
 	if len(m.inventory.Managers) == 0 {
 		content = append(content, line("No supported package manager was detected."))
@@ -1388,11 +1398,6 @@ func (m *Model) focusedControlTarget() (hitTarget, bool) {
 		}
 	}
 	return hitTarget{}, false
-}
-
-func (m *Model) renderPaneForTests(width, height int) string {
-	content, _ := m.workspaceContent(width-4, height-2, m.workspaceTheme())
-	return strings.Join(m.renderPane(uiRect{width: width, height: height}, m.screenTitle(), content, &m.contentViewport, 0, m.workspaceTheme(), true), "\n")
 }
 
 var _ list.Item = paletteItem{}

@@ -2,6 +2,7 @@ package detection
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -391,4 +392,50 @@ func TestFindExecutablesSearchesVersionedUserArchiveRootsOutsidePath(t *testing.
 	if len(paths) != 1 || filepath.Clean(paths[0]) != filepath.Clean(executable) {
 		t.Fatalf("versioned archive-root executable paths = %#v, want %q", paths, executable)
 	}
+}
+
+func TestCollectSearchPathsReadsPATHAfterRefresh(t *testing.T) {
+	before := t.TempDir()
+	after := t.TempDir()
+	t.Setenv("PATH", before)
+	original := refreshSearchPath
+	refreshSearchPath = func() error {
+		t.Setenv("PATH", after)
+		return nil
+	}
+	t.Cleanup(func() { refreshSearchPath = original })
+
+	searchPaths, err := collectSearchPaths([]string{"explicit"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := make(map[string]bool, len(searchPaths))
+	for _, path := range searchPaths {
+		found[filepath.Clean(path)] = true
+	}
+	if !found[filepath.Clean(after)] || found[filepath.Clean(before)] {
+		t.Fatalf("search paths = %#v, want the refreshed PATH %q instead of the stale %q", searchPaths, after, before)
+	}
+	if !found["explicit"] {
+		t.Fatalf("explicit search path was dropped: %#v", searchPaths)
+	}
+}
+
+func TestCollectSearchPathsKeepsPATHWhenRefreshFails(t *testing.T) {
+	directory := t.TempDir()
+	t.Setenv("PATH", directory)
+	original := refreshSearchPath
+	refreshSearchPath = func() error { return errors.New("refresh failed") }
+	t.Cleanup(func() { refreshSearchPath = original })
+
+	searchPaths, err := collectSearchPaths(nil)
+	if err == nil {
+		t.Fatal("refresh error was swallowed")
+	}
+	for _, path := range searchPaths {
+		if filepath.Clean(path) == filepath.Clean(directory) {
+			return
+		}
+	}
+	t.Fatalf("search paths = %#v, want the unrefreshed PATH entry %q", searchPaths, directory)
 }

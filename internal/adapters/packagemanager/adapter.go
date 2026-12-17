@@ -219,9 +219,21 @@ func BuildCommand(installer tool.Installer, currentOS tool.OperatingSystem) (Com
 		}
 	}
 	if command.RequiresPrivilege && currentOS != tool.Windows && !isRoot() {
-		command.PrivilegeWrapper = "sudo"
+		command.PrivilegeWrapper = privilegeWrapper(exec.LookPath)
 	}
 	return command, nil
+}
+
+// privilegeWrapper selects an available Unix escalation tool. When none is
+// found the command runs unprivileged and the caller reports the permission
+// failure; RequiresPrivilege stays accurate either way.
+func privilegeWrapper(lookup func(string) (string, error)) string {
+	for _, candidate := range []string{"sudo", "doas"} {
+		if _, err := lookup(candidate); err == nil {
+			return candidate
+		}
+	}
+	return ""
 }
 
 func (c Command) Argv() []string {

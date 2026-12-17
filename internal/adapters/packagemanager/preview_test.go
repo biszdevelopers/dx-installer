@@ -2,6 +2,9 @@ package packagemanager
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -180,6 +183,20 @@ func TestAdditionalManagerPreviewParsers(t *testing.T) {
 				t.Fatalf("transaction = %q, expected %q", preview.Transaction, test.count)
 			}
 		})
+	}
+}
+
+func TestInspectInstallRunsWindowsBatchManagers(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("batch package-manager shims exist only on Windows")
+	}
+	path := filepath.Join(t.TempDir(), "fake-scoop.cmd")
+	if err := os.WriteFile(path, []byte("@echo off\r\necho Version: 9.9.9\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	preview := InspectInstall(context.Background(), []Detected{{Manager: tool.Scoop, Path: path}}, tool.Scoop, "git")
+	if preview.CandidateVersion != "9.9.9" {
+		t.Fatalf("candidate version = %q, disclosure = %q", preview.CandidateVersion, preview.Disclosure)
 	}
 }
 

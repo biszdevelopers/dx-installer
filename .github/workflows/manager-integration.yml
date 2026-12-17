@@ -2,6 +2,7 @@ name: Package manager integration
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
   workflow_call:
@@ -148,8 +149,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15-intel
-            architecture: amd64
+          # The Intel runner image has many outdated Homebrew formulae with no
+          # Intel bottles, so a live brew install builds them from source for
+          # over an hour. Intel macOS is still covered by the CI verify matrix.
           - runner: macos-15
             architecture: arm64
     steps:
@@ -165,10 +167,15 @@ jobs:
       - name: Build a temporary macOS bootstrap executable
         run: go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/dx-bootstrap" ./cmd/bootstrap
 
-      - name: Install OpenOCD through Homebrew and verify it
+      # actionlint has a small dependency graph. Heavier formulae such as
+      # OpenOCD make Homebrew compile CMake, Boost, and others from source on
+      # Intel runners, which exceeds any reasonable CI timeout.
+      - name: Install actionlint through Homebrew and verify it
         run: |
-          printf 'yes\n' | "$RUNNER_TEMP/dx-bootstrap" install --tools openocd --yes --manager homebrew
-          openocd --version
+          # A plan can be re-approved after the post-approval inventory refresh,
+          # and Homebrew may run its own confirmation prompt.
+          printf 'yes\nyes\nyes\n' | "$RUNNER_TEMP/dx-bootstrap" install --tools actionlint --yes --manager homebrew
+          actionlint --version
 
   linux-manager-install:
     name: Install through ${{ matrix.manager }} in ${{ matrix.image }}

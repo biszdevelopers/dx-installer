@@ -1,5 +1,7 @@
 # VPS deployment
 
+This is the primary, versioned distribution channel. The same signed release is also published to [GitHub Pages](github-pages-deployment.md), which is free; the VPS keeps every version while Pages serves only the current one.
+
 This distribution server only serves release files. The supplied Caddyfile disables access logs, sets no-store headers, serves one static root, and defines no dynamic handlers or reverse proxy. Caddy obtains and renews HTTPS certificates automatically after the operator configures DNS and network access.
 
 ## One-time host setup

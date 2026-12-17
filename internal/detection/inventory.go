@@ -96,15 +96,13 @@ func Scan(ctx context.Context, items *catalog.Catalog, machine platform.Info) (I
 // ScanWithSearchPaths verifies tools in additional installation directories
 // without changing the process PATH or writing persistent environment settings.
 func ScanWithSearchPaths(ctx context.Context, items *catalog.Catalog, machine platform.Info, additionalSearchPaths []string) (Inventory, error) {
-	searchPaths := filepath.SplitList(os.Getenv("PATH"))
-	searchPaths = append(searchPaths, knownExecutableDirectories()...)
-	searchPaths = append(searchPaths, additionalSearchPaths...)
 	inventory := Inventory{
 		Platform: machine,
 		Tools:    make(map[string]Tool),
 	}
-	if err := platform.RefreshSearchPath(); err != nil {
-		inventory.Warnings = append(inventory.Warnings, "could not refresh the process PATH after installation: "+err.Error())
+	searchPaths, refreshErr := collectSearchPaths(additionalSearchPaths)
+	if refreshErr != nil {
+		inventory.Warnings = append(inventory.Warnings, "could not refresh the process PATH after installation: "+refreshErr.Error())
 	}
 	inventory.Managers = packagemanager.Detect(machine.OS, machine.Distribution)
 	packageInventory := packagemanager.QueryInstalled(ctx, inventory.Managers)
@@ -159,6 +157,21 @@ func ScanWithSearchPaths(ctx context.Context, items *catalog.Catalog, machine pl
 		return inventory, err
 	}
 	return inventory, nil
+}
+
+// refreshSearchPath is a variable so tests can verify that the PATH is read
+// only after the platform refresh has merged the persisted environment.
+var refreshSearchPath = platform.RefreshSearchPath
+
+// collectSearchPaths refreshes the process PATH first: on Windows the refresh
+// merges the user/machine registry PATH, so reading PATH before it would miss
+// directories configured by a just-finished installation.
+func collectSearchPaths(additionalSearchPaths []string) ([]string, error) {
+	refreshErr := refreshSearchPath()
+	searchPaths := filepath.SplitList(os.Getenv("PATH"))
+	searchPaths = append(searchPaths, knownExecutableDirectories()...)
+	searchPaths = append(searchPaths, additionalSearchPaths...)
+	return searchPaths, refreshErr
 }
 
 func scanTool(ctx context.Context, manifest tool.Manifest, machine platform.Info, managers []packagemanager.Detected, installedPackages []packagemanager.InstalledPackage, uncertainManagers map[tool.PackageManager]bool, searchPaths []string) ([]Instance, []PackageOwnership, State) {
@@ -635,6 +648,7 @@ func scanKnownInstallDirectories(home string) []string {
 		appendHomePattern(".pyenv", "versions", "*", "bin")
 		appendHomePattern(".asdf", "installs", "*", "*", "bin")
 		appendHomePattern(".local", "share", "mise", "installs", "*", "*", "bin")
+		appendHomePattern(".local", "opt", "*", "*")
 		appendHomePattern(".local", "opt", "*", "*", "bin")
 		appendHomePattern(".local", "opt", "*", "*", "node_modules", ".bin")
 	}
@@ -719,7 +733,10 @@ func installedPackagesFor(manifest tool.Manifest, operatingSystem tool.Operating
 }
 
 func inspectVersion(parent context.Context, path, executable string, args []string, healthPattern string) Instance {
-	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
+	// Windows process startup, antivirus scanning, and loaded machines can push a
+	// cold tool invocation well past a few seconds; a short deadline reports a
+	// healthy tool as broken.
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 	resolvedArgs, err := resolveVersionArguments(args)
 	if err != nil {
@@ -744,7 +761,7 @@ func inspectVersion(parent context.Context, path, executable string, args []stri
 		instance.State = Broken
 		instance.Diagnostic = sanitizeOutput(err.Error())
 		if ctx.Err() == context.DeadlineExceeded {
-			instance.Diagnostic = "version check timed out after 3 seconds"
+			instance.Diagnostic = "version check timed out after 10 seconds"
 		}
 		return instance
 	}

@@ -149,6 +149,9 @@ func runInventoryCommand(ctx context.Context, command string, args []string, man
 	process.Stdout = output
 	process.Stderr = &boundedOutput{limit: 16 << 10}
 	if err := process.Run(); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, fmt.Errorf("%s inventory command failed", command)
 	}
 	if output.truncated {

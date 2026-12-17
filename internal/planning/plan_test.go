@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"developers-club-dx/internal/adapters/packagemanager"
 	"developers-club-dx/internal/catalog"
@@ -323,6 +325,75 @@ func TestPlanPreviewDisclosesWhenManagerCannotSafelyResolveMetadata(t *testing.T
 	item := plan.Items[0]
 	if item.CandidateVersion != "" || item.TransactionPreview != "" || !strings.Contains(item.TransactionNote, "preview unavailable") || !strings.Contains(item.TransactionNote, "will not refresh repositories") {
 		t.Fatalf("unsupported manager preview did not disclose uncertainty: %#v", item)
+	}
+}
+
+func TestPreviewPackageTransactionsSerializesPreviewsForTheSameManager(t *testing.T) {
+	original := inspectInstall
+	t.Cleanup(func() { inspectInstall = original })
+	entered := make(chan tool.PackageManager, 4)
+	release := make(chan struct{})
+	inspectInstall = func(_ context.Context, _ []packagemanager.Detected, manager tool.PackageManager, packageID string, _ ...packagemanager.PreviewOptions) packagemanager.InstallPreview {
+		entered <- manager
+		<-release
+		return packagemanager.InstallPreview{CandidateVersion: packageID}
+	}
+	plan := Plan{Items: []Item{
+		{Action: Install, Manager: tool.APT, PackageID: "first"},
+		{Action: Install, Manager: tool.APT, PackageID: "second"},
+	}}
+	done := make(chan Plan, 1)
+	go func() { done <- PreviewPackageTransactions(context.Background(), detection.Inventory{}, plan) }()
+	if manager := <-entered; manager != tool.APT {
+		t.Fatalf("first preview manager = %q, want apt", manager)
+	}
+	select {
+	case manager := <-entered:
+		t.Fatalf("a second %q preview started while the first was still running", manager)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	if manager := <-entered; manager != tool.APT {
+		t.Fatalf("second preview manager = %q, want apt", manager)
+	}
+	previewed := <-done
+	if previewed.Items[0].CandidateVersion != "first" || previewed.Items[1].CandidateVersion != "second" {
+		t.Fatalf("preview results were not written to their own items: %#v", previewed.Items)
+	}
+}
+
+func TestPreviewPackageTransactionsRunsDifferentManagersConcurrently(t *testing.T) {
+	original := inspectInstall
+	t.Cleanup(func() { inspectInstall = original })
+	entered := make(chan tool.PackageManager, 4)
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+	inspectInstall = func(_ context.Context, _ []packagemanager.Detected, manager tool.PackageManager, packageID string, _ ...packagemanager.PreviewOptions) packagemanager.InstallPreview {
+		entered <- manager
+		<-release
+		return packagemanager.InstallPreview{CandidateVersion: packageID}
+	}
+	plan := Plan{Items: []Item{
+		{Action: Install, Manager: tool.APT, PackageID: "apt-item"},
+		{Action: Install, Manager: tool.DNF, PackageID: "dnf-item"},
+	}}
+	done := make(chan Plan, 1)
+	go func() { done <- PreviewPackageTransactions(context.Background(), detection.Inventory{}, plan) }()
+	first := <-entered
+	select {
+	case second := <-entered:
+		if second == first {
+			t.Fatalf("both previews used manager %q", second)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("preview for a different manager did not run concurrently with %q", first)
+	}
+	unblock()
+	previewed := <-done
+	if previewed.Items[0].CandidateVersion != "apt-item" || previewed.Items[1].CandidateVersion != "dnf-item" {
+		t.Fatalf("preview results were not written to their own items: %#v", previewed.Items)
 	}
 }
 

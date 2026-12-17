@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -33,13 +34,14 @@ type Target struct {
 }
 
 type Config struct {
-	Version     string
-	Origin      string
-	ArtifactDir string
-	OutputDir   string
-	Targets     []Target
-	PublicKey   ed25519.PublicKey
-	PrivateKey  ed25519.PrivateKey
+	Version         string
+	Origin          string
+	FallbackOrigins []string
+	ArtifactDir     string
+	OutputDir       string
+	Targets         []Target
+	PublicKey       ed25519.PublicKey
+	PrivateKey      ed25519.PrivateKey
 }
 
 type Result struct {
@@ -51,6 +53,7 @@ type Result struct {
 
 var releaseVersionPattern = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
 var releaseHostnamePattern = regexp.MustCompile(`^[A-Za-z0-9.-]+$`)
+var releasePathSegmentPattern = regexp.MustCompile(`^[A-Za-z0-9._~-]+$`)
 
 func DefaultTargets() []Target {
 	return []Target{
@@ -156,10 +159,11 @@ func Generate(config Config) (Result, error) {
 		return Result{}, err
 	}
 	psTargets, shTargets := renderTargetMaps(config.Targets, artifactHashes)
+	origins := config.Origins()
 	if hasPlatform(config.Targets, "windows") {
 		psScript, err := renderTemplate("templates/install.ps1.tmpl", map[string]string{
 			"@@VERSION@@":            config.Version,
-			"@@ORIGIN@@":             config.Origin,
+			"@@ORIGINS@@":            quotePowerShellOrigins(origins),
 			"@@POWERSHELL_TARGETS@@": psTargets,
 		})
 		if err != nil {
@@ -172,7 +176,7 @@ func Generate(config Config) (Result, error) {
 	if hasUnixTarget(config.Targets) {
 		shScript, err := renderTemplate("templates/install.sh.tmpl", map[string]string{
 			"@@VERSION@@":       config.Version,
-			"@@ORIGIN@@":        config.Origin,
+			"@@ORIGINS@@":       strings.Join(origins, " "),
 			"@@SHELL_TARGETS@@": shTargets,
 		})
 		if err != nil {
@@ -312,13 +316,18 @@ func validateConfig(config Config) error {
 	if !releaseVersionPattern.MatchString(config.Version) {
 		return fmt.Errorf("release version %q must use vMAJOR.MINOR.PATCH format", config.Version)
 	}
-	origin, err := url.Parse(config.Origin)
-	hostname := ""
-	if err == nil {
-		hostname = origin.Hostname()
+	if err := validateOrigin(config.Origin); err != nil {
+		return err
 	}
-	if err != nil || origin.Scheme != "https" || hostname == "" || origin.Host != hostname || !validReleaseHostname(hostname) || origin.User != nil || origin.Path != "" || origin.RawQuery != "" || origin.Fragment != "" {
-		return errors.New("release origin must be an HTTPS hostname without credentials, port, path, query, or fragment")
+	seenOrigins := map[string]bool{config.Origin: true}
+	for _, fallback := range config.FallbackOrigins {
+		if err := validateOrigin(fallback); err != nil {
+			return fmt.Errorf("fallback origin: %w", err)
+		}
+		if seenOrigins[fallback] {
+			return fmt.Errorf("fallback origin %q is repeated", fallback)
+		}
+		seenOrigins[fallback] = true
 	}
 	if config.OutputDir == "" {
 		return errors.New("output directory is required")
@@ -350,7 +359,9 @@ func readAndVerifyArtifact(path string, target Target) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("bootstrap artifact for %s must be a regular file", target)
 	}
-	if target.Platform != "windows" && info.Mode().Perm()&0o111 == 0 {
+	// Windows does not model Unix execute bits, so a cross-compiled Unix binary
+	// produced on a Windows host would always look non-executable.
+	if target.Platform != "windows" && runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0 {
 		return nil, fmt.Errorf("bootstrap artifact for %s is not executable", target)
 	}
 	if err := verifyBinary(path, target); err != nil {
@@ -482,6 +493,9 @@ func renderTemplate(name string, replacements map[string]string) (string, error)
 func writeReleaseMetadata(directory string, config Config, publicKey string) error {
 	var contents strings.Builder
 	fmt.Fprintf(&contents, "version=%s\norigin=%s\n", config.Version, config.Origin)
+	for _, fallback := range config.FallbackOrigins {
+		fmt.Fprintf(&contents, "fallback-origin=%s\n", fallback)
+	}
 	targets := append([]Target(nil), config.Targets...)
 	sort.Slice(targets, func(i, j int) bool { return targets[i].Key() < targets[j].Key() })
 	for _, target := range targets {
@@ -589,6 +603,46 @@ func validReleaseHostname(hostname string) bool {
 		}
 	}
 	return len(hostname) <= 253
+}
+
+// Origins returns the primary origin followed by any fallbacks in order.
+func (c Config) Origins() []string {
+	origins := make([]string, 0, len(c.FallbackOrigins)+1)
+	origins = append(origins, c.Origin)
+	return append(origins, c.FallbackOrigins...)
+}
+
+// validateOrigin accepts an HTTPS origin with an optional clean path prefix so
+// that project sites such as GitHub Pages can be used.
+func validateOrigin(value string) error {
+	origin, err := url.Parse(value)
+	if err != nil {
+		return fmt.Errorf("release origin %q is not a valid URL", value)
+	}
+	hostname := origin.Hostname()
+	if origin.Scheme != "https" || hostname == "" || origin.Host != hostname || !validReleaseHostname(hostname) || origin.User != nil || origin.RawQuery != "" || origin.Fragment != "" || origin.Opaque != "" {
+		return fmt.Errorf("release origin %q must be an HTTPS hostname without credentials, port, query, or fragment", value)
+	}
+	if origin.Path == "" {
+		return nil
+	}
+	if !strings.HasPrefix(origin.Path, "/") || strings.HasSuffix(origin.Path, "/") || strings.Contains(origin.Path, "//") {
+		return fmt.Errorf("release origin %q must not have a trailing slash or empty path segment", value)
+	}
+	for _, segment := range strings.Split(strings.TrimPrefix(origin.Path, "/"), "/") {
+		if !releasePathSegmentPattern.MatchString(segment) || segment == "." || segment == ".." {
+			return fmt.Errorf("release origin %q has an unsupported path segment %q", value, segment)
+		}
+	}
+	return nil
+}
+
+func quotePowerShellOrigins(origins []string) string {
+	quoted := make([]string, len(origins))
+	for index, origin := range origins {
+		quoted[index] = "'" + origin + "'"
+	}
+	return strings.Join(quoted, ", ")
 }
 
 func hasPlatform(targets []Target, platform string) bool {

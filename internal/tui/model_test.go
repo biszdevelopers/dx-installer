@@ -38,6 +38,7 @@ func TestApprovalDoesNotStartSessionUntilFreshInventoryMessage(t *testing.T) {
 	}
 	model := NewModel(context.Background(), items, inventory, []string{"git"})
 	model.screen = PlanScreen
+	model.regionDetection = regional.Result{Region: regional.Global}
 	updateAndRunCommand(model, keyMessage('p'))
 	if !model.planReady || model.plan.Blocked || len(model.plan.InstallItems()) != 1 {
 		t.Fatalf("expected a reviewable install plan, got %#v", model.plan)
@@ -65,6 +66,7 @@ func TestLineFallbackRequiresExplicitApproval(t *testing.T) {
 		},
 	}
 	model := NewModel(context.Background(), items, inventory, []string{"git"})
+	model.regionDetection = regional.Result{Region: regional.Global}
 	var output bytes.Buffer
 	if err := RunLineFallback(context.Background(), model, strings.NewReader("no\n"), &output); err != nil {
 		t.Fatal(err)
@@ -85,6 +87,7 @@ func TestPlanAndApprovalDiscloseUnresolvedPackageTransaction(t *testing.T) {
 		Tools:    map[string]detection.Tool{"git": {ID: "git", Name: "Git", State: detection.Missing}},
 	}, []string{"git"})
 	model.screen = PlanScreen
+	model.regionDetection = regional.Result{Region: regional.Global}
 	updateAndRunCommand(model, keyMessage('p'))
 	disclosure := model.plan.TransactionDisclosure
 	if disclosure == "" {
@@ -875,6 +878,23 @@ func lineFallbackOutput(t *testing.T, model *Model) string {
 		t.Fatal(err)
 	}
 	return output.String()
+}
+
+func TestManagerBaseNameUsesInventoryPlatform(t *testing.T) {
+	for _, sample := range []struct {
+		machine tool.OperatingSystem
+		value   string
+		want    string
+	}{
+		{tool.Windows, `C:\Windows\winget.exe`, "winget.exe"},
+		{tool.Windows, `C:/Program Files/Git/bin/git.exe`, "git.exe"},
+		{tool.Linux, "/usr/bin/apt", "apt"},
+		{tool.MacOS, "/opt/homebrew/bin/brew", "brew"},
+	} {
+		if got := managerBaseName(sample.machine, sample.value); got != sample.want {
+			t.Errorf("managerBaseName(%s, %q) = %q, want %q", sample.machine, sample.value, got, sample.want)
+		}
+	}
 }
 
 func screenGoldenModel(t *testing.T) *Model {

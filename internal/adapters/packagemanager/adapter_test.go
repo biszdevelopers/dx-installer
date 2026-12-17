@@ -2,6 +2,7 @@ package packagemanager
 
 import (
 	"context"
+	"os/exec"
 	"reflect"
 	"strings"
 	"testing"
@@ -73,6 +74,45 @@ func TestBuildCommandUsesTypedArgumentsWithoutSilentAcceptance(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPrivilegeWrapperPrefersSudoThenDoasAndFallsBackToNone(t *testing.T) {
+	lookupFor := func(available ...string) func(string) (string, error) {
+		return func(name string) (string, error) {
+			for _, candidate := range available {
+				if candidate == name {
+					return "/usr/bin/" + name, nil
+				}
+			}
+			return "", exec.ErrNotFound
+		}
+	}
+	cases := []struct {
+		name      string
+		available []string
+		want      string
+	}{
+		{name: "sudo preferred", available: []string{"sudo", "doas"}, want: "sudo"},
+		{name: "doas fallback", available: []string{"doas"}, want: "doas"},
+		{name: "none available", want: ""},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			if got := privilegeWrapper(lookupFor(test.available...)); got != test.want {
+				t.Fatalf("privilege wrapper = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestBuildCommandKeepsPrivilegeRequirementWithoutUnixWrapperOnWindows(t *testing.T) {
+	command, err := BuildCommand(tool.Installer{Manager: tool.Winget, PackageID: "Git.Git", Platform: tool.Windows, Scope: tool.SystemScope}, tool.Windows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !command.RequiresPrivilege || command.PrivilegeWrapper != "" {
+		t.Fatalf("RequiresPrivilege = %v, PrivilegeWrapper = %q", command.RequiresPrivilege, command.PrivilegeWrapper)
 	}
 }
 

@@ -58,7 +58,7 @@ jobs:
           $template = Get-Content internal/release/templates/install.ps1.tmpl -Raw
           $digest = '0' * 64
           $target = "    'windows-amd64' = @{ Name = 'dx-bootstrap-windows-amd64.exe'; SHA256 = '$digest' }"
-          $script = $template.Replace('@@VERSION@@', 'v1.0.0').Replace('@@ORIGIN@@', 'https://example.invalid').Replace('@@POWERSHELL_TARGETS@@', $target)
+          $script = $template.Replace('@@VERSION@@', 'v1.0.0').Replace('@@ORIGINS@@', "'https://example.invalid'").Replace('@@POWERSHELL_TARGETS@@', $target)
           $tokens = $null
           $parseErrors = $null
           [System.Management.Automation.Language.Parser]::ParseInput($script, [ref]$tokens, [ref]$parseErrors) | Out-Null
@@ -81,19 +81,16 @@ jobs:
     name: Disposable package-manager integration
     uses: ./.github/workflows/manager-integration.yml
 
-  publish:
-    name: Build, sign, and publish immutable release
+  build:
+    name: Build and sign immutable release
     needs: [verify, package-manager-integration]
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 45
     env:
-      DX_PUBLIC_ORIGIN: https://dx.bisz.dev
-      DX_DEPLOY_HOST: ${{ secrets.DX_DEPLOY_HOST }}
-      DX_DEPLOY_ROOT: ${{ vars.DX_DEPLOY_ROOT }}
+      DX_VPS_ORIGIN: https://dx.bisz.dev
+      DX_PAGES_ORIGIN: https://biszdevelopers.github.io/dx-installer
       DX_SIGNING_PRIVATE_KEY: ${{ secrets.DX_SIGNING_PRIVATE_KEY }}
-      DX_SSH_PRIVATE_KEY: ${{ secrets.DX_SSH_PRIVATE_KEY }}
-      DX_SSH_KNOWN_HOSTS: ${{ secrets.DX_SSH_KNOWN_HOSTS }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -112,14 +109,66 @@ jobs:
             printf 'Dispatch this workflow from the immutable tag matching the requested version.\n' >&2
             exit 1
           }
-          [[ "$DX_PUBLIC_ORIGIN" == https://* ]]
-          [[ -n "$DX_DEPLOY_HOST" && -n "$DX_SIGNING_PRIVATE_KEY" && -n "$DX_SSH_PRIVATE_KEY" && -n "$DX_SSH_KNOWN_HOSTS" ]]
+          [[ "$DX_VPS_ORIGIN" == https://* && "$DX_PAGES_ORIGIN" == https://* ]]
+          [[ -n "$DX_SIGNING_PRIVATE_KEY" ]]
 
       - name: Run release checks
         run: |
           go test ./...
           go vet ./...
           go run ./cmd/catalog-check
+
+      - name: Build and sign release
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          key_file="$RUNNER_TEMP/dx-signing-key"
+          printf '%s' "$DX_SIGNING_PRIVATE_KEY" > "$key_file"
+          chmod 600 "$key_file"
+          go run ./cmd/release \
+            --version "$RELEASE_VERSION" \
+            --origin "$DX_VPS_ORIGIN" \
+            --fallback-origin "$DX_PAGES_ORIGIN" \
+            --output-dir "$RUNNER_TEMP/dx-distribution" \
+            --signing-key "$key_file"
+          rm -f "$key_file"
+
+      - name: Share signed release with the deployment jobs
+        uses: actions/upload-artifact@v4
+        with:
+          name: dx-release
+          path: ${{ runner.temp }}/dx-distribution
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish VPS release
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 30
+    env:
+      DX_VPS_ORIGIN: https://dx.bisz.dev
+      DX_DEPLOY_HOST: ${{ secrets.DX_DEPLOY_HOST }}
+      DX_DEPLOY_ROOT: ${{ vars.DX_DEPLOY_ROOT }}
+      DX_SSH_PRIVATE_KEY: ${{ secrets.DX_SSH_PRIVATE_KEY }}
+      DX_SSH_KNOWN_HOSTS: ${{ secrets.DX_SSH_KNOWN_HOSTS }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download signed release
+        uses: actions/download-artifact@v4
+        with:
+          name: dx-release
+          path: ${{ runner.temp }}/dx-distribution
+
+      - name: Validate deployment configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "$DX_DEPLOY_HOST" && -n "$DX_SSH_PRIVATE_KEY" && -n "$DX_SSH_KNOWN_HOSTS" ]]
 
       - name: Configure authenticated SSH deployment
         shell: bash
@@ -137,22 +186,6 @@ jobs:
           printf 'Host *\n  BatchMode yes\n  StrictHostKeyChecking yes\n' > "$HOME/.ssh/config"
           chmod 600 "$HOME/.ssh/config"
 
-      - name: Build and sign release
-        shell: bash
-        env:
-          RELEASE_VERSION: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          key_file="$RUNNER_TEMP/dx-signing-key"
-          printf '%s' "$DX_SIGNING_PRIVATE_KEY" > "$key_file"
-          chmod 600 "$key_file"
-          go run ./cmd/release \
-            --version "$RELEASE_VERSION" \
-            --origin "$DX_PUBLIC_ORIGIN" \
-            --output-dir "$RUNNER_TEMP/dx-distribution" \
-            --signing-key "$key_file"
-          rm -f "$key_file"
-
       - name: Publish immutable artifacts and switch stable entry points
         shell: bash
         env:
@@ -162,17 +195,73 @@ jobs:
           release_directory="$RUNNER_TEMP/dx-distribution/releases/$RELEASE_VERSION"
           public_key=$(tr -d '\r\n' < "$release_directory/SHA256SUMS.pub")
           deployment_root=${DX_DEPLOY_ROOT:-/srv/www/developers-club-dx}
-          deployment/scripts/publish-release.sh \
+          bash deployment/scripts/publish-release.sh \
             "$DX_DEPLOY_HOST" "$release_directory" "$RELEASE_VERSION" \
-            "$DX_PUBLIC_ORIGIN" "$public_key" "$deployment_root"
-          deployment/scripts/check-published-release.sh "$DX_PUBLIC_ORIGIN" "$RELEASE_VERSION"
+            "$DX_VPS_ORIGIN" "$public_key" "$deployment_root"
+          bash deployment/scripts/check-published-release.sh "$DX_VPS_ORIGIN" "$RELEASE_VERSION"
 
       - name: Remove temporary credentials
         if: always()
         shell: bash
         run: |
           set -euo pipefail
-          rm -f "$RUNNER_TEMP/dx-deploy-key" "$RUNNER_TEMP/dx-signing-key"
+          rm -f "$RUNNER_TEMP/dx-deploy-key"
           if [[ -n "${SSH_AGENT_PID:-}" ]]; then
             ssh-agent -k >/dev/null 2>&1 || true
           fi
+
+  pages:
+    name: Publish GitHub Pages
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download signed release
+        uses: actions/download-artifact@v4
+        with:
+          name: dx-release
+          path: ${{ runner.temp }}/dx-distribution
+
+      - name: Assemble static site
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          release_directory="$RUNNER_TEMP/dx-distribution/releases/$RELEASE_VERSION"
+          site="$RUNNER_TEMP/pages-site"
+          mkdir -p "$site/releases/$RELEASE_VERSION"
+          cp -R "$release_directory/." "$site/releases/$RELEASE_VERSION/"
+          cp "$release_directory/install.sh" "$site/install.sh"
+          cp "$release_directory/install.ps1" "$site/install.ps1"
+          touch "$site/.nojekyll"
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/pages-site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Verify published Pages release
+        shell: bash
+        env:
+          PAGES_URL: ${{ steps.deployment.outputs.page_url }}
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: bash deployment/scripts/check-pages-release.sh "$PAGES_URL" "$RELEASE_VERSION"

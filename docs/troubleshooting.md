@@ -25,7 +25,7 @@ The CLI prints the renderer error and offers a line-oriented selection and plan 
 ## Release generation fails
 
 - Confirm the version is `vMAJOR.MINOR.PATCH` with an optional prerelease suffix.
-- Use an HTTPS origin with no path or credentials.
+- Use an HTTPS origin with no credentials, port, query, or fragment. An optional path prefix such as `/dx-installer` is allowed for project sites, but it must not end with a slash or contain empty or `..` segments.
 - Confirm the signing key is Ed25519 and the Unix key file is owner-only.
 - Confirm each prebuilt artifact is a regular executable of the requested target architecture.
 - Choose a new version if that version directory already exists.
