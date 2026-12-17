@@ -68,6 +68,7 @@ withDefaults(defineProps<{ title?: string; subtitle?: string }>(), {
   background: transparent;
   border: 0;
   padding: 0;
+  overflow-x: auto;
   font-size: 0.8rem;
   line-height: 1.55;
 }
