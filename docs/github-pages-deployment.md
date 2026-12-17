@@ -28,6 +28,8 @@ Versioned files live below `releases/vX.Y.Z/`, matching the layout used by the V
 
 No custom domain, paid plan, secret, or external account is required. A custom domain is optional and free, but changing it changes the origin embedded in the launchers, so rebuild the release after configuring it.
 
+If `DX_SIGNING_PRIVATE_KEY` is configured, the release is signed with that persistent key. Otherwise the workflow generates an ephemeral Ed25519 key on the runner. Both are internally consistent because the released binary pins the matching public key at build time, but only a persistent key gives releases a stable identity across versions.
+
 ## Workflow behavior
 
 The `Release` workflow runs `build` first, which signs the release once and uploads it as a workflow artifact. The `pages` job then:
