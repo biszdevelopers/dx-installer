@@ -1,0 +1,59 @@
+name: Feature request
+description: Suggest a tool, platform, or improvement
+title: '[Feature]: '
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        DX is intentionally an installer, not a package manager. Requests that add a new package manager, registry, or persistent service are out of scope.
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind of request
+      options:
+        - New tool in the catalog
+        - Platform or architecture support
+        - Terminal interface
+        - Documentation
+        - Installation or verification behavior
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Describe the situation, not only the proposed solution.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like DX to do?
+    validations:
+      required: true
+
+  - type: textarea
+    id: upstream
+    attributes:
+      label: Upstream source information
+      description: For tool requests, include the official download page, license, supported platforms, and package-manager identifiers.
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and found no duplicate.
+          required: true
+        - label: This request keeps DX as an installer rather than a new package manager or platform.
+          required: true
