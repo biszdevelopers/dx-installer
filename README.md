@@ -4,17 +4,11 @@ DX is a cross-platform developer-tool installer with a full-screen, mouse-clicka
 
 ## Start DX from a published release
 
-The hosted commands below work after a signed release is published. The same release is served from the primary origin `dx.bisz.dev` and from GitHub Pages at `biszdevelopers.github.io/dx-installer`; the generated launchers try both origins, so either URL works. If neither site has a published release yet, use [Build and run from source](#build-and-run-from-source).
+The hosted commands below work after a signed release is published to GitHub Pages at `biszdevelopers.github.io/dx-installer`. If the site has no published release yet, use [Build and run from source](#build-and-run-from-source).
 
 ### Windows PowerShell
 
 Open PowerShell or Windows Terminal and run:
-
-```powershell
-irm https://dx.bisz.dev/install.ps1 | iex
-```
-
-Or use the GitHub Pages origin:
 
 ```powershell
 irm https://biszdevelopers.github.io/dx-installer/install.ps1 | iex
@@ -25,7 +19,7 @@ irm https://biszdevelopers.github.io/dx-installer/install.ps1 | iex
 To use a read-only command instead of opening the interface, fetch the launcher as a script block and pass a command:
 
 ```powershell
-$dx = [scriptblock]::Create((irm 'https://dx.bisz.dev/install.ps1'))
+$dx = [scriptblock]::Create((irm 'https://biszdevelopers.github.io/dx-installer/install.ps1'))
 & $dx catalog
 & $dx inventory
 & $dx plan --tools 'git,github-cli'
@@ -36,12 +30,6 @@ $dx = [scriptblock]::Create((irm 'https://dx.bisz.dev/install.ps1'))
 Open a terminal and run:
 
 ```sh
-curl -fsSL https://dx.bisz.dev/install.sh | sh
-```
-
-Or use the GitHub Pages origin:
-
-```sh
 curl -fsSL https://biszdevelopers.github.io/dx-installer/install.sh | sh
 ```
 
@@ -50,9 +38,9 @@ The launcher detects the operating system and CPU architecture, downloads the ma
 Pass a read-only command after `--` to the shell:
 
 ```sh
-curl -fsSL https://dx.bisz.dev/install.sh | sh -s -- catalog
-curl -fsSL https://dx.bisz.dev/install.sh | sh -s -- inventory
-curl -fsSL https://dx.bisz.dev/install.sh | sh -s -- plan --tools git,github-cli
+curl -fsSL https://biszdevelopers.github.io/dx-installer/install.sh | sh -s -- catalog
+curl -fsSL https://biszdevelopers.github.io/dx-installer/install.sh | sh -s -- inventory
+curl -fsSL https://biszdevelopers.github.io/dx-installer/install.sh | sh -s -- plan --tools git,github-cli
 ```
 
 These launchers require an attached terminal for the interactive installer. They do not install Go or a package manager on the target machine. Package managers used for tool installation must already be present.
@@ -99,7 +87,7 @@ From **Results**, save a redacted JSON diagnostic report when you need help. DX 
 
 ## Build and publish a signed release
 
-For a hosted release, choose a new immutable version and supply a persistent Ed25519 signing key from a secure location outside the repository. Set the primary origin to `https://dx.bisz.dev` and the fallback to the GitHub Pages origin:
+For a hosted release, choose a new immutable version. A persistent Ed25519 signing key from a secure location outside the repository is optional: when it is omitted, the release workflow generates an ephemeral key, which is enough for the free GitHub Pages channel but gives each release a separate identity. The origin is the GitHub Pages project site:
 
 ```powershell
 go test ./...
@@ -107,16 +95,15 @@ go vet ./...
 go run ./cmd/catalog-check
 go run ./cmd/release `
   --version v1.2.3 `
-  --origin https://dx.bisz.dev `
-  --fallback-origin https://biszdevelopers.github.io/dx-installer `
+  --origin https://biszdevelopers.github.io/dx-installer `
   --output-dir .\dist `
   --signing-key C:\secure\dx-release-ed25519.pem
 ```
 
-The generated release includes Windows, macOS, and Linux executables for x64 and ARM64, FreeBSD x64, and the `install.ps1` and `install.sh` launchers shown above. The launchers embed every configured origin and try them in order, so the same signed release works from both the VPS and GitHub Pages. Before publishing, verify the signed release and follow the [VPS deployment guide](docs/vps-deployment.md) and the [GitHub Pages guide](docs/github-pages-deployment.md). The repository does not contain a production signing key or server credentials. Keep the signing key for future releases; the client pins its matching public key.
+The generator also accepts repeatable `--fallback-origin` values, and the launchers try every configured origin in order. The generated release includes Windows, macOS, and Linux executables for x64 and ARM64, FreeBSD x64, and the `install.ps1` and `install.sh` launchers shown above. Before publishing, verify the signed release and follow the [GitHub Pages guide](docs/github-pages-deployment.md). The repository does not contain a production signing key. If you use a persistent signing key, keep it for future releases; the client pins its matching public key.
 
 ## Verification
 
 Run `go test ./...`, `go vet ./...`, and `go run ./cmd/catalog-check` for local checks. CI builds natively on Windows, macOS, and Linux for x64 and ARM64. Its live package-manager installs cover a smaller set than the catalog; see the [platform support guide](docs/platform-support.md) for the tested combinations and uncovered tools.
 
-For architecture, source, security, and rollback details, see [quick start](docs/quick-start.md), [release process](docs/release-process.md), [security](docs/security.md), and [VPS deployment](docs/vps-deployment.md).
+For architecture, source, and security details, see [quick start](docs/quick-start.md), [release process](docs/release-process.md), and [security](docs/security.md).

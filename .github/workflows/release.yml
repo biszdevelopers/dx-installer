@@ -85,10 +85,8 @@ jobs:
     name: Build and sign immutable release
     needs: [verify, package-manager-integration]
     runs-on: ubuntu-24.04
-    environment: production
     timeout-minutes: 45
     env:
-      DX_VPS_ORIGIN: https://dx.bisz.dev
       DX_PAGES_ORIGIN: https://biszdevelopers.github.io/dx-installer
       DX_SIGNING_PRIVATE_KEY: ${{ secrets.DX_SIGNING_PRIVATE_KEY }}
     steps:
@@ -109,8 +107,7 @@ jobs:
             printf 'Dispatch this workflow from the immutable tag matching the requested version.\n' >&2
             exit 1
           }
-          [[ "$DX_VPS_ORIGIN" == https://* && "$DX_PAGES_ORIGIN" == https://* ]]
-          [[ -n "$DX_SIGNING_PRIVATE_KEY" ]]
+          [[ "$DX_PAGES_ORIGIN" == https://* ]]
 
       - name: Run release checks
         run: |
@@ -118,22 +115,37 @@ jobs:
           go vet ./...
           go run ./cmd/catalog-check
 
+      - name: Prepare release signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          key_file="$RUNNER_TEMP/dx-signing-key"
+          if [[ -n "${DX_SIGNING_PRIVATE_KEY:-}" ]]; then
+            printf '%s' "$DX_SIGNING_PRIVATE_KEY" > "$key_file"
+            printf 'Using the persistent release signing key.\n'
+          else
+            umask 077
+            openssl genpkey -algorithm Ed25519 -out "$key_file"
+            printf '::warning::DX_SIGNING_PRIVATE_KEY is not configured; this release is signed with an ephemeral key generated on the runner. Add the persistent key to keep a stable release identity.\n'
+          fi
+          chmod 600 "$key_file"
+
       - name: Build and sign release
         shell: bash
         env:
           RELEASE_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          key_file="$RUNNER_TEMP/dx-signing-key"
-          printf '%s' "$DX_SIGNING_PRIVATE_KEY" > "$key_file"
-          chmod 600 "$key_file"
           go run ./cmd/release \
             --version "$RELEASE_VERSION" \
-            --origin "$DX_VPS_ORIGIN" \
-            --fallback-origin "$DX_PAGES_ORIGIN" \
+            --origin "$DX_PAGES_ORIGIN" \
             --output-dir "$RUNNER_TEMP/dx-distribution" \
-            --signing-key "$key_file"
-          rm -f "$key_file"
+            --signing-key "$RUNNER_TEMP/dx-signing-key"
+
+      - name: Remove temporary signing key
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/dx-signing-key"
 
       - name: Share signed release with the deployment jobs
         uses: actions/upload-artifact@v4
@@ -142,73 +154,6 @@ jobs:
           path: ${{ runner.temp }}/dx-distribution
           if-no-files-found: error
           retention-days: 7
-
-  publish:
-    name: Publish VPS release
-    needs: build
-    runs-on: ubuntu-24.04
-    environment: production
-    timeout-minutes: 30
-    env:
-      DX_VPS_ORIGIN: https://dx.bisz.dev
-      DX_DEPLOY_HOST: ${{ secrets.DX_DEPLOY_HOST }}
-      DX_DEPLOY_ROOT: ${{ vars.DX_DEPLOY_ROOT }}
-      DX_SSH_PRIVATE_KEY: ${{ secrets.DX_SSH_PRIVATE_KEY }}
-      DX_SSH_KNOWN_HOSTS: ${{ secrets.DX_SSH_KNOWN_HOSTS }}
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Download signed release
-        uses: actions/download-artifact@v4
-        with:
-          name: dx-release
-          path: ${{ runner.temp }}/dx-distribution
-
-      - name: Validate deployment configuration
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ -n "$DX_DEPLOY_HOST" && -n "$DX_SSH_PRIVATE_KEY" && -n "$DX_SSH_KNOWN_HOSTS" ]]
-
-      - name: Configure authenticated SSH deployment
-        shell: bash
-        run: |
-          set -euo pipefail
-          install -m 700 -d "$HOME/.ssh"
-          printf '%s\n' "$DX_SSH_PRIVATE_KEY" > "$RUNNER_TEMP/dx-deploy-key"
-          chmod 600 "$RUNNER_TEMP/dx-deploy-key"
-          printf '%s\n' "$DX_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
-          chmod 600 "$HOME/.ssh/known_hosts"
-          eval "$(ssh-agent -s)"
-          printf 'SSH_AUTH_SOCK=%s\n' "$SSH_AUTH_SOCK" >> "$GITHUB_ENV"
-          printf 'SSH_AGENT_PID=%s\n' "$SSH_AGENT_PID" >> "$GITHUB_ENV"
-          ssh-add "$RUNNER_TEMP/dx-deploy-key"
-          printf 'Host *\n  BatchMode yes\n  StrictHostKeyChecking yes\n' > "$HOME/.ssh/config"
-          chmod 600 "$HOME/.ssh/config"
-
-      - name: Publish immutable artifacts and switch stable entry points
-        shell: bash
-        env:
-          RELEASE_VERSION: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          release_directory="$RUNNER_TEMP/dx-distribution/releases/$RELEASE_VERSION"
-          public_key=$(tr -d '\r\n' < "$release_directory/SHA256SUMS.pub")
-          deployment_root=${DX_DEPLOY_ROOT:-/srv/www/developers-club-dx}
-          bash deployment/scripts/publish-release.sh \
-            "$DX_DEPLOY_HOST" "$release_directory" "$RELEASE_VERSION" \
-            "$DX_VPS_ORIGIN" "$public_key" "$deployment_root"
-          bash deployment/scripts/check-published-release.sh "$DX_VPS_ORIGIN" "$RELEASE_VERSION"
-
-      - name: Remove temporary credentials
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          rm -f "$RUNNER_TEMP/dx-deploy-key"
-          if [[ -n "${SSH_AGENT_PID:-}" ]]; then
-            ssh-agent -k >/dev/null 2>&1 || true
-          fi
 
   pages:
     name: Publish GitHub Pages

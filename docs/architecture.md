@@ -38,9 +38,9 @@ The regional policy uses local locale and time-zone signals only; it does not ge
 
 ## Release boundary
 
-`cmd/release` consumes a maintainer-supplied Ed25519 key and HTTPS origin. It writes immutable local `releases/vX.Y.Z` directories. Generated entry scripts download only the versioned bootstrap executable, verify its pinned SHA-256 before execution, forward arguments and exit status, and remove their temporary files. The client embeds the release public key through a linker setting.
+`cmd/release` consumes an Ed25519 key and an HTTPS origin, which may include a project-site path such as `/dx-installer`. It writes immutable local `releases/vX.Y.Z` directories. Generated entry scripts download only the versioned bootstrap executable, verify its pinned SHA-256 before execution, forward arguments and exit status, and remove their temporary files. The client embeds the release public key through a linker setting.
 
-`deployment/server/Caddyfile` serves static files with no-store response headers and discards access logs. The SSH deployment script validates a signed release before atomically publishing it and switching `current`. Tool downloads and package-manager traffic do not pass through the VPS. A real DNS name, VPS, SSH identity, signing key, and protected release tag are operator-supplied prerequisites; no production endpoint or credential is included here.
+The active distribution channel is GitHub Pages, which serves the signed release over HTTPS for free. `deployment/server/Caddyfile` and the SSH deployment scripts are retained in the repository for an optional VPS channel: Caddy serves static files with no-store response headers and discards access logs, and the script validates a signed release before atomically publishing it and switching `current`. That channel is not wired into the release workflow. Tool downloads and package-manager traffic do not pass through any DX server. No production endpoint or credential is included here.
 
 ## Boundaries and remaining limits
 
