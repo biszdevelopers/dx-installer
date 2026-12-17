@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -358,7 +359,9 @@ func readAndVerifyArtifact(path string, target Target) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("bootstrap artifact for %s must be a regular file", target)
 	}
-	if target.Platform != "windows" && info.Mode().Perm()&0o111 == 0 {
+	// Windows does not model Unix execute bits, so a cross-compiled Unix binary
+	// produced on a Windows host would always look non-executable.
+	if target.Platform != "windows" && runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0 {
 		return nil, fmt.Errorf("bootstrap artifact for %s is not executable", target)
 	}
 	if err := verifyBinary(path, target); err != nil {
