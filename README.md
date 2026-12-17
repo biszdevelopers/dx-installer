@@ -99,7 +99,7 @@ From **Results**, save a redacted JSON diagnostic report when you need help. DX 
 
 ## Build and publish a signed release
 
-For a hosted release, choose a new immutable version and supply a persistent Ed25519 signing key from a secure location outside the repository. Set the primary origin to `https://dx.bisz.dev` and the fallback to the GitHub Pages origin:
+For a hosted release, choose a new immutable version. A persistent Ed25519 signing key from a secure location outside the repository is optional: when it is omitted, the release workflow generates an ephemeral key, which is enough for the free GitHub Pages channel but gives each release a separate identity. Set the primary origin to `https://dx.bisz.dev` and the fallback to the GitHub Pages origin:
 
 ```powershell
 go test ./...
@@ -113,7 +113,7 @@ go run ./cmd/release `
   --signing-key C:\secure\dx-release-ed25519.pem
 ```
 
-The generated release includes Windows, macOS, and Linux executables for x64 and ARM64, FreeBSD x64, and the `install.ps1` and `install.sh` launchers shown above. The launchers embed every configured origin and try them in order, so the same signed release works from both the VPS and GitHub Pages. Before publishing, verify the signed release and follow the [VPS deployment guide](docs/vps-deployment.md) and the [GitHub Pages guide](docs/github-pages-deployment.md). The repository does not contain a production signing key or server credentials. Keep the signing key for future releases; the client pins its matching public key.
+The generated release includes Windows, macOS, and Linux executables for x64 and ARM64, FreeBSD x64, and the `install.ps1` and `install.sh` launchers shown above. The launchers embed every configured origin and try them in order, so the same signed release works from both the VPS and GitHub Pages. Before publishing, verify the signed release and follow the [VPS deployment guide](docs/vps-deployment.md) and the [GitHub Pages guide](docs/github-pages-deployment.md). The repository does not contain a production signing key or server credentials. If you use a persistent signing key, keep it for future releases; the client pins its matching public key.
 
 ## Verification
 
