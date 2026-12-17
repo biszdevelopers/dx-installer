@@ -21,8 +21,7 @@ go vet ./...
 go run ./cmd/catalog-check
 go run ./cmd/release `
   --version v1.2.3 `
-  --origin https://your-real-hostname `
-  --fallback-origin https://your-org.github.io/your-repo `
+  --origin https://biszdevelopers.github.io/dx-installer `
   --output-dir .\dist `
   --signing-key C:\secure\dx-release-ed25519.pem
 ```
@@ -35,20 +34,16 @@ The output is `dist/releases/vX.Y.Z`. `SHA256SUMS.sig` is a base64 Ed25519 signa
 
 ## Protected GitHub release workflow
 
-The manual workflow accepts a version and requires dispatch from the matching Git tag. One `build` job signs the release once, then two independent jobs deploy the same artifact: `publish` sends it to the VPS origin `https://dx.bisz.dev` and `pages` sends it to GitHub Pages at `https://biszdevelopers.github.io/dx-installer`. A failure in one deployment does not block the other.
+The manual workflow accepts a version and requires dispatch from the matching Git tag. The `build` job signs the release once and uploads it; the `pages` job then deploys it to GitHub Pages at `https://biszdevelopers.github.io/dx-installer`.
 
-Configure the `production` environment with required reviewers and only permit protected release tags. Configure these values:
+GitHub Pages needs no repository secret. If `DX_SIGNING_PRIVATE_KEY` is configured, releases are signed with that persistent Ed25519 key; otherwise the build job generates an ephemeral key on the runner. The trade-off is that an ephemeral key gives each release its own signing identity instead of a stable one. Enable Pages once under **Settings → Pages → Build and deployment → Source: GitHub Actions**; the workflow also requests enablement through `actions/configure-pages`. The `github-pages` environment must allow the release tag refs (a `v*` tag policy alongside the `main` branch policy), because releases are dispatched from tags. The `pages: write` and `id-token: write` permissions are declared in the workflow, so no paid plan or external host is required. See [GitHub Pages deployment](github-pages-deployment.md).
 
-- Variable `DX_DEPLOY_ROOT`: optional remote static root (defaults to `/srv/www/developers-club-dx`).
-- Secret `DX_DEPLOY_HOST`: an SSH `user@host` name.
-- Secret `DX_SIGNING_PRIVATE_KEY`: optional maintainer Ed25519 key file contents. When set, releases are signed with the persistent key. When absent, the build job generates an ephemeral Ed25519 key on the runner, so the GitHub Pages channel needs no repository secret; the trade-off is that each such release has its own signing identity instead of a stable one.
-- Secret `DX_SSH_PRIVATE_KEY`: deployment SSH private key.
-- Secret `DX_SSH_KNOWN_HOSTS`: preverified known-host entries; do not populate this with an unauthenticated `ssh-keyscan` at deployment time.
+The VPS deployment scripts remain in `deployment/` for a future channel but are not part of the release workflow.
 
-GitHub Pages needs no secret of its own. Enable it once under **Settings → Pages → Build and deployment → Source: GitHub Actions**; the workflow also requests enablement through `actions/configure-pages`. The `github-pages` environment must allow the release tag refs (a `v*` tag policy alongside the `main` branch policy), because releases are dispatched from tags. The `pages: write` and `id-token: write` permissions are declared in the workflow, so no paid plan or external host is required. See [GitHub Pages deployment](github-pages-deployment.md).
-
-The workflow tests all six native Windows/macOS/Linux architecture jobs and gates publication on the disposable package-manager integration workflow. That workflow installs and verifies Ninja through six Linux managers and FreeBSD `pkg` in a FreeBSD 15.1 VM, SQLite through Chocolatey, 7-Zip through WinGet and Scoop on Windows amd64, and actionlint through Homebrew on macOS arm64. The Intel macOS runner is excluded from the live Homebrew test because its outdated formulae have no Intel bottles and build from source for over an hour; Intel macOS remains in the full CI verify matrix. Native jobs build and run the bootstrap catalog command as a smoke check. The release job generates scripts and artifacts on a fresh runner and never prints the private key. The VPS deployment skips with a notice when its SSH secrets are not configured, and GitHub Pages still deploys. DNS and the VPS, server account, key material, production environment approval, and protected tag must be ready before a VPS release; the GitHub Pages channel needs no secret at all.
+The workflow tests all six native Windows/macOS/Linux architecture jobs and gates publication on the disposable package-manager integration workflow. That workflow installs and verifies Ninja through six Linux managers and FreeBSD `pkg` in a FreeBSD 15.1 VM, SQLite through Chocolatey, 7-Zip through WinGet and Scoop on Windows amd64, and actionlint through Homebrew on macOS arm64. The Intel macOS runner is excluded from the live Homebrew test because its outdated formulae have no Intel bottles and build from source for over an hour; Intel macOS remains in the full CI verify matrix. Native jobs build and run the bootstrap catalog command as a smoke check. The release job generates scripts and artifacts on a fresh runner and never prints the private key.
 
 ## Rollback
 
-Use `deployment/scripts/rollback-release.sh` to validate a retained prior release and atomically point `current` to it. Do not overwrite a versioned release to repair it; create a new version and retain the defective directory for investigation.
+For GitHub Pages, deploy an earlier signed release again: re-run its `Release` workflow run while the `dx-release` artifact is retained, or rebuild it from the matching tag. Each Pages deployment replaces the versioned directory, so there is no server-side history.
+
+The retained VPS channel still has `deployment/scripts/rollback-release.sh`, which validates a prior release and atomically points `current` at it. Do not overwrite a versioned release to repair it; create a new version and retain the defective directory for investigation.
