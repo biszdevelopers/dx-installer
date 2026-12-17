@@ -169,6 +169,27 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.14.0
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: docs/pnpm-lock.yaml
+
+      - name: Install documentation dependencies
+        working-directory: docs
+        run: pnpm install --frozen-lockfile
+
+      - name: Build documentation site
+        working-directory: docs
+        run: pnpm docs:build
+
       - name: Download signed release
         uses: actions/download-artifact@v4
         with:
@@ -183,6 +204,7 @@ jobs:
           set -euo pipefail
           release_directory="$RUNNER_TEMP/dx-distribution/releases/$RELEASE_VERSION"
           site="$RUNNER_TEMP/pages-site"
+          cp -R docs/.vitepress/dist/. "$site/"
           mkdir -p "$site/releases/$RELEASE_VERSION"
           cp -R "$release_directory/." "$site/releases/$RELEASE_VERSION/"
           cp "$release_directory/install.sh" "$site/install.sh"

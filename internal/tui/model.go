@@ -1737,12 +1737,16 @@ func (m *Model) clampCursor() {
 	}
 }
 
+// inventoryScanTimeout bounds a full rescan, which queries every package
+// manager and can take minutes on a busy Windows machine.
+const inventoryScanTimeout = 5 * time.Minute
+
 func (m *Model) preflight() tea.Cmd {
 	items := m.catalog
 	machine := m.inventory.Platform
 	ctx := m.ctx
 	return func() tea.Msg {
-		scanCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+		scanCtx, cancel := context.WithTimeout(ctx, inventoryScanTimeout)
 		defer cancel()
 		inventory, err := detection.Scan(scanCtx, items, machine)
 		return preflightMsg{inventory: inventory, err: err, approval: true}
@@ -1970,7 +1974,7 @@ func (m *Model) startNext() tea.Cmd {
 			if installErr != nil {
 				return artifactInstallMsg{item: item, result: result, installErr: installErr, actual: detection.Tool{ID: item.ToolID, Name: item.Name, State: detection.Missing}}
 			}
-			scanCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+			scanCtx, cancel := context.WithTimeout(ctx, inventoryScanTimeout)
 			defer cancel()
 			inventory, verifyError := detection.ScanWithSearchPaths(scanCtx, catalogItems, machine, searchDirectories(item.PathChanges))
 			actual, ok := inventory.Tools[item.ToolID]
@@ -2102,7 +2106,7 @@ func (m *Model) verifyCommand(processErr error) tea.Cmd {
 	item := m.activeItem
 	ctx := m.ctx
 	return func() tea.Msg {
-		scanCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+		scanCtx, cancel := context.WithTimeout(ctx, inventoryScanTimeout)
 		defer cancel()
 		inventory, err := detection.ScanWithSearchPaths(scanCtx, items, machine, searchDirectories(item.PathChanges))
 		if err != nil {
@@ -2163,7 +2167,7 @@ func (m *Model) refreshInventory() tea.Cmd {
 	ctx := m.ctx
 	m.status = "Refreshing the existing tool inventory."
 	return func() tea.Msg {
-		scanCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+		scanCtx, cancel := context.WithTimeout(ctx, inventoryScanTimeout)
 		defer cancel()
 		inventory, err := detection.Scan(scanCtx, items, machine)
 		return preflightMsg{inventory: inventory, err: err, approval: false}

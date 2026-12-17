@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://biszdevelopers.github.io/dx-installer/sitemap.xml

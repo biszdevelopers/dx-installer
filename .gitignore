@@ -14,3 +14,6 @@
 *.key
 *.log
 /tmp/
+/docs/node_modules/
+/docs/.vitepress/dist/
+/docs/.vitepress/cache/

@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://biszdevelopers.github.io/dx-installer/
+    about: Read the guide, platform matrix, and troubleshooting pages before opening an issue.
+  - name: Security report
+    url: https://github.com/biszdevelopers/dx-installer/security/advisories/new
+    about: Report a vulnerability privately instead of opening a public issue.
+  - name: Questions and ideas
+    url: https://github.com/biszdevelopers/dx-installer/discussions
+    about: Ask a question or discuss an idea with the community.

@@ -254,7 +254,7 @@ func RunLineFallback(ctx context.Context, model *Model, input io.Reader, output 
 				}
 			}
 		}
-		scanCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+		scanCtx, cancel := context.WithTimeout(ctx, inventoryScanTimeout)
 		inventory, scanErr := detection.ScanWithSearchPaths(scanCtx, model.catalog, model.inventory.Platform, searchDirectories(item.PathChanges))
 		cancel()
 		actual := inventory.Tools[item.ToolID]
