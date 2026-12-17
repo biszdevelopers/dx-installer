@@ -24,13 +24,13 @@ Versioned files live below `releases/vX.Y.Z/`, matching the layout used by the V
 1. Open **Settings → Pages**.
 2. Under **Build and deployment**, set **Source** to **GitHub Actions**.
 3. Confirm that Actions are allowed for the repository. The workflow requests `pages: write` and `id-token: write` only in the Pages job.
-4. The `github-pages` environment is created automatically on the first deployment. Add protection rules there if you want manual approval in addition to the `production` environment used by the VPS job.
+4. The `github-pages` environment is created automatically on the first deployment. Releases are dispatched from tags, so its deployment branch policies must allow the release tags (a `v*` tag policy; the default `main` branch policy alone is not enough). Add protection rules there if you want manual approval in addition to the `production` environment used by the signing job.
 
 No custom domain, paid plan, secret, or external account is required. A custom domain is optional and free, but changing it changes the origin embedded in the launchers, so rebuild the release after configuring it.
 
 ## Workflow behavior
 
-The `Release` workflow runs `publish` first, which builds, signs, deploys to the VPS, and uploads the signed release as a workflow artifact. The `pages` job then:
+The `Release` workflow runs `build` first, which signs the release once and uploads it as a workflow artifact. The `pages` job then:
 
 1. Downloads the signed release artifact.
 2. Builds a static site containing `install.sh`, `install.ps1`, `.nojekyll`, and `releases/vX.Y.Z/`.
