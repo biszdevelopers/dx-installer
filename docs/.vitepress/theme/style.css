@@ -366,6 +366,27 @@ div[class*='language-'] > span.lang {
   border-top: 1px solid var(--vp-c-divider);
 }
 
+/* Hero texture: a faint terminal grid, no glow */
+
+.VPHero {
+  position: relative;
+}
+
+.VPHero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(circle at 1px 1px, var(--vp-c-divider) 1px, transparent 0);
+  background-size: 22px 22px;
+  opacity: 0.4;
+  mask-image: linear-gradient(to bottom, #000 0%, transparent 78%);
+}
+
+::selection {
+  background: var(--vp-c-brand-soft);
+}
+
 /* Motion and small screens */
 
 @media (max-width: 640px) {
