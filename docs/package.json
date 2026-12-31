@@ -11,10 +11,10 @@
     "docs:preview": "vitepress preview"
   },
   "devDependencies": {
-    "@fontsource-variable/noto-sans": "^5.3.1",
-    "@fontsource-variable/noto-sans-mono": "^5.3.1",
+    "@fontsource-variable/noto-sans": "^6.0.1",
+    "@fontsource-variable/noto-sans-mono": "^6.0.1",
     "vitepress": "^1.6.4",
-    "vue": "^3.5.47"
+    "vue": "^3.5.48"
   },
   "engines": {
     "node": ">=20"
